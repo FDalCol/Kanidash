@@ -454,6 +454,63 @@
     },
     putDomainAttr: function (attr, values) {
       return Api._request('PUT', '/domain/_attr/' + enc(attr), values);
+    },
+
+    // ---- POSIX extension & SSH public keys ------------------------------
+    // Routes verified in server/core/src/https/v1.rs (identical lines in
+    // v1.10.5 and v1.11.0): person_id_unix_post (:2011), group_id_unix_post
+    // (:2437), person_id_ssh_pubkeys_post (:1660) and
+    // person_id_ssh_pubkeys_tag_delete (:1793). Role gate: idm_unix_admins.
+    //
+    // POST _unix bodies (proto/src/v1/unix.rs): AccountUnixExtend
+    // { gidnumber?: u32, shell?: string } with deny_unknown_fields, and
+    // GroupUnixExtend { gidnumber?: u32 }. The server ALWAYS adds the
+    // posixaccount/posixgroup class and only touches the fields present
+    // (handle_idmaccountunixextend / handle_idmgroupunixextend in
+    // server/core/src/actors/v1_write.rs); with no gidnumber on first
+    // enable it derives one from the UUID. There is NO route that removes
+    // the extension again.
+    extendPersonUnix: function (name, data) {
+      var body = {};
+      if (data && data.gidnumber != null) body.gidnumber = data.gidnumber;
+      if (data && data.shell != null) body.shell = data.shell;
+      return Api._request('POST', '/person/' + enc(name) + '/_unix', body);
+    },
+    extendGroupUnix: function (name, data) {
+      var body = {};
+      if (data && data.gidnumber != null) body.gidnumber = data.gidnumber;
+      return Api._request('POST', '/group/' + enc(name) + '/_unix', body);
+    },
+    // POST body is a BARE JSON tuple ["tag", "key"] (Json<(String, String)>).
+    // The server silently ignores a tag that already exists
+    // (ValueSetSshKey::insert_checked) — callers must check first.
+    addSshPublicKey: function (name, tag, key) {
+      return Api._request('POST', '/person/' + enc(name) + '/_ssh_pubkeys', [tag, key]);
+    },
+    deleteSshPublicKey: function (name, tag) {
+      return Api._request('DELETE', '/person/' + enc(name) + '/_ssh_pubkeys/' + enc(tag));
+    },
+    // Keys are read from the person entry itself: each ssh_publickey value
+    // is "tag: key" (to_proto_string_clone_iter,
+    // server/lib/src/valueset/ssh.rs:164). GET .../_ssh_pubkeys is NOT used
+    // because it drops the tags (as_sshpubkey_string_iter, ssh.rs:228),
+    // and without the tag the DELETE cannot be addressed. Split on the
+    // FIRST ": " — a key comment may itself contain ": ".
+    parseSshKeyValue: function (value) {
+      var s = String(value == null ? '' : value);
+      var i = s.indexOf(': ');
+      if (i <= 0) return { tag: null, key: s };
+      return { tag: s.slice(0, i), key: s.slice(i + 2) };
+    },
+    sshKeys: function (entry) {
+      return Api.attrs(entry, 'ssh_publickey').map(Api.parseSshKeyValue);
+    },
+    hasClass: function (entry, cls) {
+      var classes = Api.attrs(entry, 'class');
+      for (var i = 0; i < classes.length; i++) {
+        if (String(classes[i]).toLowerCase() === cls) return true;
+      }
+      return false;
     }
   };
 

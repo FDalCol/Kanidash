@@ -855,6 +855,157 @@ async function main() {
     assertEq(calls[2].body, '["true"]', 'domain attr PUT bare-array body');
   });
 
+  await test('RBAC: POSIX/SSH gate is idm_unix_admins only (canManageUnix)', () => {
+    // Receiver of idm_acp_account_unix_extend / idm_acp_group_unix_manage /
+    // idm_acp_hp_group_unix_manage (dl14+dl15 access.rs). idm_admins reaches
+    // it only as a (default) member, i.e. through memberof.
+    env.Store.user = { roles: ['idm_unix_admins'] };
+    assert(env.Store.canManageUnix(), 'unix admin manages POSIX/SSH');
+    env.Store.user = { roles: env.Store.rolesFromGroups(['idm_admins@idm.example.test', 'idm_unix_admins@idm.example.test']) };
+    assert(env.Store.canManageUnix(), 'indirect membership (memberof) is enough');
+    for (const r of ['idm_admins', 'idm_people_admins', 'idm_group_admins', 'idm_service_desk']) {
+      env.Store.user = { roles: [r] };
+      assert(!env.Store.canManageUnix(), r + ' alone has no unix ACP');
+    }
+    env.Store.user = null;
+    assert(!env.Store.canManageUnix(), 'signed out: no unix gate');
+  });
+
+  await test('API client: POSIX + SSH key wiring (verified 1.10/1.11 contracts)', async () => {
+    // v1.rs: person_id_unix_post :2011, group_id_unix_post :2437,
+    // person_id_ssh_pubkeys_post :1660, person_id_ssh_pubkeys_tag_delete :1793.
+    const calls = [];
+    const w = loadModules({
+      fetch: async (url, init) => {
+        calls.push({ url, method: init.method, body: init.body });
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => 'null' };
+      }
+    });
+    w.Store.user = { token: 'x' };
+    w.SHENASA_CONFIG.apiUrl = 'https://idm.example.test/v1';
+    await w.Api.extendPersonUnix('b ob', {});
+    await w.Api.extendPersonUnix('bob', { gidnumber: 70001, shell: '/bin/zsh' });
+    await w.Api.extendPersonUnix('bob', { shell: '/bin/bash' });
+    await w.Api.extendGroupUnix('dev ops', { gidnumber: 70002 });
+    await w.Api.extendGroupUnix('ops', {});
+    await w.Api.addSshPublicKey('bob', 'laptop', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample bob@laptop');
+    await w.Api.deleteSshPublicKey('bob', 'work laptop#1?');
+    assertEq(calls[0].url, 'https://idm.example.test/v1/person/b%20ob/_unix', 'person _unix URL encoded');
+    assertEq(calls[0].method, 'POST', 'person _unix method');
+    assertEq(calls[0].body, '{}', 'first enable without gid/shell sends an empty AccountUnixExtend');
+    assertEq(calls[1].body, '{"gidnumber":70001,"shell":"/bin/zsh"}', 'gidnumber is a JSON number, shell a string');
+    assertEq(calls[2].body, '{"shell":"/bin/bash"}', 'only present fields are sent (deny_unknown_fields safe)');
+    assertEq(calls[3].url, 'https://idm.example.test/v1/group/dev%20ops/_unix', 'group _unix URL encoded');
+    assertEq(calls[3].method, 'POST', 'group _unix method');
+    assertEq(calls[3].body, '{"gidnumber":70002}', 'GroupUnixExtend body');
+    assertEq(calls[4].body, '{}', 'group enable without gid');
+    assertEq(calls[5].url, 'https://idm.example.test/v1/person/bob/_ssh_pubkeys', 'ssh POST URL');
+    assertEq(calls[5].method, 'POST', 'ssh POST method');
+    assertEq(calls[5].body, '["laptop","ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample bob@laptop"]', 'bare JSON tuple [tag, key]');
+    assertEq(calls[6].url, 'https://idm.example.test/v1/person/bob/_ssh_pubkeys/work%20laptop%231%3F', 'tag encodeURIComponent-ed in the DELETE path');
+    assertEq(calls[6].method, 'DELETE', 'ssh DELETE method');
+    assertEq(calls[6].body, undefined, 'ssh DELETE has no body');
+  });
+
+  await test('API client: ssh_publickey "tag: key" parsing + class helper', () => {
+    // to_proto_string_clone_iter (valueset/ssh.rs:164) = format!("{tag}: {pk}").
+    const p = env.Api.parseSshKeyValue('laptop: ssh-ed25519 AAAAC3Nz bob@laptop');
+    assertEq(p.tag, 'laptop', 'tag before the first ": "');
+    assertEq(p.key, 'ssh-ed25519 AAAAC3Nz bob@laptop', 'key after it');
+    const c = env.Api.parseSshKeyValue('work: ssh-rsa AAAAB3Nz comment: with colon');
+    assertEq(c.tag, 'work', 'split on the FIRST ": " only');
+    assertEq(c.key, 'ssh-rsa AAAAB3Nz comment: with colon', 'comment colons survive');
+    const u = env.Api.parseSshKeyValue('ssh-ed25519 AAAAC3Nz');
+    assertEq(u.tag, null, 'no separator → untagged (cannot be deleted by tag)');
+    assertEq(u.key, 'ssh-ed25519 AAAAC3Nz', 'untagged value kept whole');
+    const entry = { attrs: { class: ['object', 'person', 'PosixAccount'], ssh_publickey: ['a: ssh-ed25519 AAAA1', 'b: ssh-ed25519 AAAA2'] } };
+    const keys = env.Api.sshKeys(entry);
+    assertEq(keys.length, 2, 'two keys parsed from the entry');
+    assertEq(keys[1].tag, 'b', 'second tag');
+    assert(env.Api.hasClass(entry, 'posixaccount'), 'class match is case-insensitive');
+    assert(!env.Api.hasClass(entry, 'posixgroup'), 'absent class');
+    assertEq(env.Api.sshKeys({ attrs: {} }).length, 0, 'no attribute → no keys');
+  });
+
+  await test('validation: POSIX gid ranges, login shell, SSH tag/key, private key, duplicate tag', () => {
+    const V = env.Validation;
+    // gidnumber.rs ranges: 1000–60000, 60578–61183, 65520–65533, 65536–2147483647.
+    for (const ok of ['', '1000', '60000', '60578', '61183', '65520', '65533', '65536', '524288', '1879048192', '2147483647']) {
+      assert(V.gidNumber(ok).ok, 'gid accepted: ' + ok);
+    }
+    for (const bad of ['999', '0', '60001', '60577', '61184', '65519', '65534', '65535', '2147483648', '-5', '12.5', 'abc', '1e4']) {
+      assert(!V.gidNumber(bad).ok, 'gid rejected: ' + bad);
+    }
+    assertIncludes(V.gidNumber('65535').message, '65536–2147483647', 'range message lists the allowed ranges');
+    assert(V.loginShell('').ok, 'empty shell = keep');
+    assert(V.loginShell('/bin/bash').ok, 'absolute shell path');
+    assert(!V.loginShell('bash').ok, 'relative shell rejected');
+    assert(!V.loginShell('/bin/my shell').ok, 'whitespace rejected');
+    assert(!V.loginShell('/bin/Bash').ok, 'uppercase rejected (server lowercases iutf8)');
+    assert(!V.sshTag('').ok, 'tag required');
+    assert(V.sshTag('work laptop').ok, 'plain tag');
+    for (const bad of ['a:b', 'a/b', 'a\\b', 'line\nbreak', 'x'.repeat(65)]) assert(!V.sshTag(bad).ok, 'tag rejected: ' + JSON.stringify(bad));
+    for (const ok of [
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq3 bob@laptop',
+      'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ==',
+      'ecdsa-sha2-nistp256 AAAAE2VjZHNh comment with spaces',
+      'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5 yubikey',
+      'sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNh',
+      'ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjE=',
+      'ssh-dss AAAAB3NzaC1kc3MAAACB old-host'
+    ]) assert(V.sshPublicKey(ok).ok, 'public key accepted (sshkeys 0.3.4 KeyType::from_name): ' + ok.slice(0, 24));
+    // Certificates resolve in from_name but are parsed with the plain-key
+    // layout by PublicKey::from_string — refused with their own message.
+    const cert = V.sshPublicKey('ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQ= host-cert');
+    assertEq(cert.message, env.t('validation.ssh.key.cert'), 'OpenSSH certificate refused');
+    assert(!V.sshPublicKey('ssh-xmss@openssh.com AAAAFHNzaC14bXNz').ok, 'type unknown to sshkeys rejected');
+    assert(!V.sshPublicKey('ssh-ed25519 AAAA===').ok, 'more than two padding characters rejected');
+    assert(!V.sshPublicKey('').ok, 'key required');
+    assert(!V.sshPublicKey('AAAAC3Nz no type').ok, 'missing key type rejected');
+    assert(!V.sshPublicKey('ssh-ed25519 AAAA\nssh-ed25519 BBBB').ok, 'two lines rejected');
+    const priv = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----';
+    assertEq(V.sshPublicKey(priv).message, env.t('validation.ssh.key.private'), 'OpenSSH private key gets its own message');
+    assert(V.looksLikePrivateKey('-----BEGIN RSA PRIVATE KEY-----'), 'PEM private key detected');
+    assert(V.looksLikePrivateKey('PuTTY-User-Key-File-3: ssh-ed25519'), 'PuTTY private key detected');
+    assert(!V.looksLikePrivateKey('ssh-ed25519 AAAA'), 'public key is not private');
+    const good = { tag: 'desktop', key: 'ssh-ed25519 AAAAC3Nz' };
+    assert(V.sshKeyForm(good, ['laptop']).ok, 'new tag accepted');
+    const dup = V.sshKeyForm({ tag: ' laptop ', key: 'ssh-ed25519 AAAAC3Nz' }, ['laptop']);
+    assert(!dup.ok && /already exists/.test(dup.errors.tag), 'duplicate tag blocked (server would silently ignore it)');
+    assert(V.unixAccountForm({ gidnumber: '', shell: '' }).ok, 'empty POSIX form = server-derived gid');
+    const bad = V.unixAccountForm({ gidnumber: '500', shell: 'zsh' });
+    assert(!bad.ok && bad.errors.gidnumber && bad.errors.shell, 'both POSIX errors reported');
+    assert(!V.unixGroupForm({ gidnumber: '65535' }).ok, 'group gid range enforced');
+  });
+
+  await test('403 toast: unix context names idm_unix_admins; read-only session still wins', () => {
+    const toasts = [];
+    const w = loadModules({
+      document: {
+        readyState: 'loading',
+        addEventListener() {},
+        createElement: () => ({
+          setAttribute() {}, className: '',
+          classList: { add() {}, remove() {} },
+          set textContent(v) { toasts.push(v); },
+          appendChild() {}, addEventListener() {}, style: {},
+          parentNode: null, ownerDocument: null
+        }),
+        querySelector: () => null,
+        body: { appendChild() {} }
+      }
+    });
+    w.Store.setUser({ name: 'a', display_name: 'A', mail: '', roles: ['idm_unix_admins'], token: 't', authMethod: 'passkey' });
+    w.Store.setWriteExpiry(Math.floor(Date.now() / 1000) + 600);
+    w.Ui.handleError({ status: 403, message: '' }, 'unix');
+    assert(toasts.some((m) => /idm_unix_admins/.test(m)), 'unix 403 explains the role, got: ' + JSON.stringify(toasts));
+    toasts.length = 0;
+    w.Store.setWriteExpiry(0);
+    w.Ui.handleError({ status: 403, message: '' }, 'unix');
+    assert(toasts.some((m) => /read-only/i.test(m)), 'read-only session: existing error.403.readonly path');
+    assert(!toasts.some((m) => /idm_unix_admins/.test(m)), 'no role hint while the session is the cause');
+  });
+
   await test('validation: oauth client / service account / api token forms', () => {
     const w = loadModules({});
     const V = w.Validation;
@@ -1158,7 +1309,9 @@ async function main() {
       'users list + RBAC gating', 'groups list', 'profile', 'recycle bin', 'sessions UAT',
       'settings no-mock', 'XSS inert injection', 'bulk add-to-group', 'bulk expiry',
       'groups membership CSV import', 'reports page', 'reports pure helpers',
-      'perf 5k directory', 'a11y shell landmarks', 'locale packs']) skip(n, 'jsdom missing');
+      'perf 5k directory', 'a11y shell landmarks', 'locale packs',
+      'user detail POSIX card', 'user detail SSH keys card', 'user detail POSIX/SSH read-only',
+      'group detail POSIX row']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1817,6 +1970,214 @@ async function main() {
       await w.Pages.userDetail(w.document.getElementById('view'), 'alice');
       view = w.document.getElementById('view');
       assertIncludes(view.innerHTML, 'service-desk', 'restricted note names the needed roles');
+    });
+
+    // POSIX / SSH fixtures are local to these tests so the shared directory
+    // (row counts elsewhere) stays untouched.
+    const ED_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFrankLaptop frank@laptop';
+    function posixPerson(extra) {
+      return { attrs: Object.assign({ name: ['frank'], displayname: ['Frank'], uuid: ['u-fr'], class: ['object', 'account', 'person'] }, extra || {}) };
+    }
+    function modalEl(w) { return w.document.querySelector('.modal'); }
+
+    await test('user detail: POSIX card — enable warns, sends only changed fields, reloads; never a disable button', async () => {
+      const dom = makeDom(['idm_unix_admins']);
+      const w = dom.window;
+      const unixCalls = [];
+      let entry = posixPerson();
+      let gets = 0;
+      w.Api.getPerson = async () => { gets++; return entry; };
+      w.Api.extendPersonUnix = async (n, d) => { unixCalls.push([n, d]); return null; };
+      w.location.hash = '#/users/frank';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, 'POSIX account', 'POSIX card shown to idm_unix_admins');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Not enabled', 'honest not-enabled state');
+      assertNotIncludes(view.innerHTML.toLowerCase(), 'disable posix', 'no disable control (no upstream API)');
+      view.querySelector('[data-unix-edit]').click();
+      let m = modalEl(w);
+      assert(m.querySelector('[data-unix-warn]'), 'first enable shows the irreversibility warning');
+      assertIncludes(m.textContent, 'no API to remove', 'warning explains why');
+      // Invalid gid → field error, no request.
+      m.querySelector('[name=gidnumber]').value = '500';
+      m.querySelector('[data-submit]').click();
+      await sleep(10);
+      assertEq(unixCalls.length, 0, 'invalid gid is not sent');
+      assert(m.querySelector('.field-error'), 'gid error shown');
+      // Empty gid + shell → server-derived gid: empty body.
+      m.querySelector('[name=gidnumber]').value = '';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(unixCalls.length, 1, 'enable sent once');
+      assertEq(JSON.stringify(unixCalls[0]), JSON.stringify(['frank', {}]), 'enable without gid/shell');
+      assert(gets >= 2, 'entry reloaded after the write');
+      // Server now reports the extension.
+      entry = posixPerson({ class: ['object', 'account', 'person', 'posixaccount'], gidnumber: ['1879048577'], loginshell: ['/bin/bash'] });
+      await w.Pages.userDetail(w.document.getElementById('view'), 'frank');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Enabled', 'enabled state');
+      assertIncludes(view.innerHTML, '1879048577', 'gid shown');
+      assertIncludes(view.innerHTML, '/bin/bash', 'shell shown');
+      view.querySelector('[data-unix-edit]').click();
+      m = modalEl(w);
+      assert(!m.querySelector('[data-unix-warn]'), 'no enable warning on edit');
+      // Unchanged → no request at all.
+      m.querySelector('[data-submit]').click();
+      await sleep(20);
+      assertEq(unixCalls.length, 1, 'unchanged edit sends nothing');
+      view.querySelector('[data-unix-edit]').click();
+      m = modalEl(w);
+      m.querySelector('[name=shell]').value = '/bin/zsh';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(unixCalls[1]), JSON.stringify(['frank', { shell: '/bin/zsh' }]), 'only the changed field is sent');
+      // 403 goes through Ui.handleError with the unix context.
+      w.Store.setWriteExpiry(Math.floor(Date.now() / 1000) + 600);
+      w.Api.extendPersonUnix = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      view.querySelector('[data-unix-edit]').click();
+      m = modalEl(w);
+      m.querySelector('[name=gidnumber]').value = '70000';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertIncludes(w.document.querySelector('.toast-root').textContent, 'idm_unix_admins', '403 toast names the unix role');
+      dom.window.close();
+    });
+
+    await test('user detail: SSH keys card — list, duplicate/private-key guards, add + remove reload', async () => {
+      const dom = makeDom(['idm_unix_admins']);
+      const w = dom.window;
+      const added = [];
+      const removed = [];
+      let gets = 0;
+      const entry = posixPerson({ ssh_publickey: ['laptop: ' + ED_KEY, 'ci: ssh-rsa AAAAB3NzaC1yc2E comment: with colon'] });
+      w.Api.getPerson = async () => { gets++; return entry; };
+      w.Api.addSshPublicKey = async (n, tag, key) => { added.push([n, tag, key]); return null; };
+      w.Api.deleteSshPublicKey = async (n, tag) => { removed.push([n, tag]); return null; };
+      w.location.hash = '#/users/frank';
+      w.App.route();
+      await sleep(40);
+      const view = w.document.getElementById('view');
+      assertEq(view.querySelectorAll('[data-ssh-row]').length, 2, 'two keys listed');
+      assertIncludes(view.innerHTML, 'comment: with colon', 'key comment after the first ": " kept');
+      assertEq(view.querySelectorAll('[data-ssh-remove]').length, 2, 'remove per tag');
+      // Duplicate tag → blocked client-side.
+      view.querySelector('[data-ssh-add]').click();
+      let m = modalEl(w);
+      m.querySelector('[name=tag]').value = 'laptop';
+      m.querySelector('[name=key]').value = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINew';
+      m.querySelector('[data-submit]').click();
+      await sleep(10);
+      assertEq(added.length, 0, 'duplicate tag not sent');
+      assertIncludes(m.textContent, 'already exists', 'duplicate explained');
+      // Private key → refused, never sent, textarea cleared.
+      m.querySelector('[name=tag]').value = 'desktop';
+      m.querySelector('[name=key]').value = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjE=\n-----END OPENSSH PRIVATE KEY-----';
+      m.querySelector('[data-submit]').click();
+      await sleep(10);
+      assertEq(added.length, 0, 'private key not sent');
+      assertEq(m.querySelector('[name=key]').value, '', 'private key wiped from the form');
+      assertIncludes(m.textContent, 'PRIVATE key', 'private key explained');
+      // Valid → POST [tag, key], reload.
+      const before = gets;
+      m.querySelector('[name=key]').value = '  ssh-ed25519   AAAAC3NzaC1lZDI1NTE5AAAAINew   frank@desktop \n';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(added), JSON.stringify([['frank', 'desktop', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINew frank@desktop']]), 'trimmed, single-spaced key sent');
+      assert(gets > before, 'entry reloaded after add');
+      // Remove → confirm → DELETE by tag, reload.
+      const v2 = w.document.getElementById('view');
+      v2.querySelector('[data-ssh-remove="laptop"]').click();
+      m = modalEl(w);
+      assertIncludes(m.textContent, 'laptop', 'confirm names the tag');
+      m.querySelector('.modal-foot .btn-danger').click();
+      await sleep(30);
+      assertEq(JSON.stringify(removed), JSON.stringify([['frank', 'laptop']]), 'DELETE addressed by tag');
+      assert(gets > before + 1, 'entry reloaded after remove');
+      dom.window.close();
+    });
+
+    await test('user detail: POSIX/SSH without idm_unix_admins — hidden when absent, read-only when returned', async () => {
+      const dom = makeDom(['idm_people_admins']);
+      const w = dom.window;
+      let entry = posixPerson();
+      w.Api.getPerson = async () => entry;
+      w.location.hash = '#/users/frank';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertNotIncludes(view.innerHTML, 'POSIX account', 'absent ≠ not enabled: no POSIX card');
+      assertNotIncludes(view.innerHTML, 'SSH public keys', 'no SSH card when nothing returned');
+      // Only the class is visible: card shown, GID/shell as "—" (not "no GID").
+      entry = posixPerson({ class: ['object', 'person', 'posixaccount'] });
+      await w.Pages.userDetail(w.document.getElementById('view'), 'frank');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Enabled', 'class alone → enabled');
+      assertEq(view.querySelector('[data-unix-gid]').textContent, '—', 'invisible GID shown as —');
+      // The server released the data (e.g. self-read): show it, read-only.
+      entry = posixPerson({ class: ['object', 'person', 'posixaccount'], gidnumber: ['70010'], ssh_publickey: ['laptop: ' + ED_KEY] });
+      await w.Pages.userDetail(w.document.getElementById('view'), 'frank');
+      view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, '70010', 'returned gid shown');
+      assert(view.querySelector('[data-unix-readonly]'), 'POSIX read-only note');
+      assert(view.querySelector('[data-ssh-readonly]'), 'SSH read-only note');
+      assertEq(view.querySelectorAll('[data-ssh-row]').length, 1, 'returned key listed');
+      assert(!view.querySelector('[data-unix-edit]'), 'no enable/edit button without the role');
+      assert(!view.querySelector('[data-ssh-add]'), 'no add button without the role');
+      assert(!view.querySelector('[data-ssh-remove]'), 'no remove button without the role');
+      dom.window.close();
+    });
+
+    await test('group detail: GID row + enable/edit gated to idm_unix_admins', async () => {
+      let dom = makeDom(['idm_unix_admins']);
+      let w = dom.window;
+      const groupCalls = [];
+      let group = { attrs: { name: ['devs'], class: ['object', 'group'], member: [] } };
+      w.Api.getGroup = async () => group;
+      w.Api.extendGroupUnix = async (n, d) => { groupCalls.push([n, d]); return null; };
+      w.location.hash = '#/groups/devs';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Not enabled', 'group not POSIX yet');
+      view.querySelector('[data-unix-edit]').click();
+      let m = modalEl(w);
+      assert(m.querySelector('[data-unix-warn]'), 'irreversibility warning on group enable');
+      assert(!m.querySelector('[name=shell]'), 'groups have no shell field');
+      m.querySelector('[name=gidnumber]').value = '65535';
+      m.querySelector('[data-submit]').click();
+      await sleep(10);
+      assertEq(groupCalls.length, 0, 'reserved gid not sent');
+      m.querySelector('[name=gidnumber]').value = '70000';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(groupCalls), JSON.stringify([['devs', { gidnumber: 70000 }]]), 'GroupUnixExtend sent');
+      group = { attrs: { name: ['devs'], class: ['object', 'group', 'posixgroup'], gidnumber: ['70000'], member: [] } };
+      await w.Pages.groupDetail(w.document.getElementById('view'), 'devs');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, '70000', 'gid shown after reload');
+      assertIncludes(view.querySelector('[data-unix-edit]').textContent, 'Edit', 'edit, not enable, once POSIX');
+      dom.window.close();
+      // Without the role: no row unless the server returned POSIX data.
+      dom = makeDom(['idm_group_admins']);
+      w = dom.window;
+      group = { attrs: { name: ['devs'], class: ['object', 'group'], member: [] } };
+      w.Api.getGroup = async () => group;
+      w.location.hash = '#/groups/devs';
+      w.App.route();
+      await sleep(40);
+      view = w.document.getElementById('view');
+      assert(!view.querySelector('[data-unix-status]'), 'absent gid → no row for non-unix admins');
+      group = { attrs: { name: ['devs'], class: ['object', 'group', 'posixgroup'], member: [] } };
+      await w.Pages.groupDetail(w.document.getElementById('view'), 'devs');
+      view = w.document.getElementById('view');
+      assertEq(view.querySelector('[data-unix-status]').textContent.trim(), '—', 'class alone → row with GID —');
+      group ={ attrs: { name: ['devs'], class: ['object', 'group', 'posixgroup'], gidnumber: ['70000'], member: [] } };
+      await w.Pages.groupDetail(w.document.getElementById('view'), 'devs');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, '70000', 'returned gid shown read-only');
+      assert(!view.querySelector('[data-unix-edit]'), 'no enable/edit without the role');
+      dom.window.close();
     });
 
     await test('onboarding wizard: person → baseline groups → QR link', async () => {
