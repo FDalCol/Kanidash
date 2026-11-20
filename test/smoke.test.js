@@ -1345,7 +1345,8 @@ async function main() {
       'perf 5k directory', 'a11y shell landmarks', 'locale packs',
       'user detail POSIX card', 'user detail SSH keys card', 'user detail POSIX/SSH read-only',
       'group detail POSIX row', 'service account POSIX/SSH cards', 'service account POSIX/SSH read-only',
-      'group detail service-account members', 'group detail service-account listing denied']) skip(n, 'jsdom missing');
+      'group detail service-account members', 'group detail service-account listing denied',
+      'dashboard service-account + POSIX cards', 'dashboard service-account list denied']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1577,7 +1578,8 @@ async function main() {
       w.App.route();
       await sleep(20);
       const view = w.document.getElementById('view');
-      assertEq(view.querySelectorAll('.stat-card').length, 5, 'five stat cards (4 stats + domain card from GET /v1/domain)');
+      assertEq(view.querySelectorAll('.stat-card').length, 7,
+        'seven stat cards (4 stats + service accounts + POSIX accounts + domain card from GET /v1/domain)');
       assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bars + ring charts');
       assertIncludes(view.innerHTML, 'Your roles', 'roles card');
       assertIncludes(view.innerHTML, 'idm_admins', 'role chip');
@@ -1950,6 +1952,67 @@ async function main() {
       w.App.route();
       await sleep(30);
       assertIncludes(w.document.getElementById('view').innerHTML, 'Example IdM', 'domain display name in stat card');
+      dom.window.close();
+    });
+
+    // Reads the dashboard stat cards as { label: value }.
+    function dashStats(w) {
+      const out = {};
+      w.document.querySelectorAll('#view .stat-card').forEach((c) => {
+        out[c.querySelector('.stat-label').textContent] = c.querySelector('.stat-value').textContent;
+      });
+      return out;
+    }
+    function posixDashFixtures(w) {
+      const people = [
+        { attrs: { name: ['p1'], class: ['account', 'person', 'PosixAccount'] } },
+        { attrs: { name: ['p2'], class: ['account', 'person', 'posixaccount'], gidnumber: ['20001'] } },
+        { attrs: { name: ['p3'], class: ['account', 'person'] } }
+      ];
+      w.Api.stats = async () => ({
+        totalUsers: people.length, totalGroups: 2, activeUsers: 3, passkeyOnlyUsers: 0,
+        people: people, groups: []
+      });
+    }
+
+    await test('dashboard: service-account and POSIX stat cards from the service-account list', async () => {
+      const dom = makeDom(['idm_admins']);
+      const w = dom.window;
+      posixDashFixtures(w);
+      w.Api.listServiceAccounts = async () => [
+        { attrs: { name: ['svc-a'], class: ['account', 'service_account', 'posixaccount'] } },
+        { attrs: { name: ['svc-b'], class: ['account', 'service_account'] } },
+        { attrs: { name: ['svc-c'], class: ['account', 'service_account'] } }
+      ];
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      await sleep(30);
+      const s = dashStats(w);
+      assertEq(s['Service accounts'], '3', 'service-account total = list length');
+      assertEq(s['POSIX accounts'], '3', '2 POSIX persons + 1 POSIX service account');
+      const labels = Array.from(w.document.querySelectorAll('#view .stat-label')).map((n) => n.textContent);
+      assertEq(labels.indexOf('Service accounts'), labels.indexOf('Total groups') + 1,
+        'service-account card right after "Total groups"');
+      dom.window.close();
+    });
+
+    await test('dashboard: service-account list denied (403) — card hidden, POSIX counts persons only, no error', async () => {
+      const dom = makeDom(['idm_people_admins']);
+      const w = dom.window;
+      posixDashFixtures(w);
+      w.Api.listServiceAccounts = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      await sleep(30);
+      const view = w.document.getElementById('view');
+      const s = dashStats(w);
+      assert(!('Service accounts' in s), 'no service-account card');
+      assertEq(s['POSIX accounts'], '2', 'POSIX count falls back to persons only');
+      assertEq(s['Total users'], '3', 'the rest of the dashboard still loads');
+      assert(view.querySelectorAll('.chart svg').length >= 3, 'charts still render');
+      assert(!view.querySelector('.empty-state'), 'no page-level error state (loadError)');
+      const toasts = w.document.querySelector('.toast-root');
+      assert(!toasts || toasts.children.length === 0, 'no error toast');
       dom.window.close();
     });
 

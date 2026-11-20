@@ -84,9 +84,29 @@
           global.Api.attr(dom, 'name') || global.Api.attr(dom, 'domain_name') || '';
       } catch (e) { domainLabel = ''; }
 
+      // Service accounts — GET /v1/service_account. Tolerant like the
+      // domain card: without read rights (403) the card is omitted and
+      // the POSIX count below falls back to persons only.
+      var svcAccounts = null;
+      try {
+        svcAccounts = (await global.Api.listServiceAccounts()) || [];
+      } catch (e) { svcAccounts = null; }
+      var posixCount = 0;
+      var j;
+      for (j = 0; j < stats.people.length; j++) {
+        if (global.Api.hasClass(stats.people[j], 'posixaccount')) posixCount++;
+      }
+      if (svcAccounts) {
+        for (j = 0; j < svcAccounts.length; j++) {
+          if (global.Api.hasClass(svcAccounts[j], 'posixaccount')) posixCount++;
+        }
+      }
+
       var cards = '<div class="stat-grid">' +
         statCard(t('dash.totalUsers'), stats.totalUsers) +
         statCard(t('dash.totalGroups'), stats.totalGroups) +
+        (svcAccounts ? statCard(t('dash.totalServiceAccounts'), svcAccounts.length) : '') +
+        statCard(t('dash.posixAccounts'), posixCount) +
         statCard(t('dash.activeUsers'), active) +
         statCard(t('dash.passkeyOnly'), stats.passkeyOnlyUsers) +
         (domainLabel ? statCard(t('dash.domain'), domainLabel) : '') +

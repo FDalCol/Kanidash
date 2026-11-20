@@ -201,6 +201,8 @@
     'dash.title': 'Dashboard',
     'dash.totalUsers': 'Total users',
     'dash.totalGroups': 'Total groups',
+    'dash.totalServiceAccounts': 'Service accounts',
+    'dash.posixAccounts': 'POSIX accounts',
     'dash.activeUsers': 'Active users',
     'dash.passkeyOnly': 'Passkey-only users',
     'dash.statusChart': 'Account status',
