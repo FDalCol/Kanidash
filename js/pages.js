@@ -954,17 +954,64 @@
       '</span></div>';
   }
 
-  // Shared Enable/Edit dialog. kind = 'person' (gid + shell) | 'group' (gid).
-  // Only CHANGED fields are sent: the server purges-then-sets every field
-  // present, and it has no way to clear one, so an empty input = keep.
-  function unixModal(root, kind, entry) {
-    var isPerson = kind === 'person';
+  // Per-entry-kind wiring for the shared POSIX / SSH dialogs. Method and
+  // page names are resolved at call time (global.Api / Pages), so the
+  // dialogs stay identical for persons, service accounts and groups.
+  // Service accounts use the SAME handlers and bodies as persons
+  // (service_account_id_unix_post → handle_idmaccountunixextend, …).
+  var UNIX_KINDS = {
+    person: {
+      posixClass: 'posixaccount', shell: true, reload: 'userDetail',
+      extend: 'extendPersonUnix', addKey: 'addSshPublicKey', delKey: 'deleteSshPublicKey'
+    },
+    svc: {
+      posixClass: 'posixaccount', shell: true, reload: 'serviceAccountDetail',
+      extend: 'extendServiceAccountUnix', addKey: 'addServiceAccountSshPublicKey', delKey: 'deleteServiceAccountSshPublicKey'
+    },
+    group: { posixClass: 'posixgroup', shell: false, reload: 'groupDetail', extend: 'extendGroupUnix' }
+  };
+
+  // Binds the Enable/Edit, Add-key and Delete-key buttons rendered by
+  // posixAccountCard / sshKeysCard / groupPosixRow (absent buttons = no-op).
+  function wireUnixControls(root, kind, entry) {
+    var cfg = UNIX_KINDS[kind];
     var name = global.Api.attr(entry, 'name') || '';
-    var st = posixState(entry, isPerson ? 'posixaccount' : 'posixgroup');
+    var unixBtn = root.querySelector('[data-unix-edit]');
+    if (unixBtn) unixBtn.addEventListener('click', function () { unixModal(root, kind, entry); });
+    var sshAddBtn = root.querySelector('[data-ssh-add]');
+    if (sshAddBtn) sshAddBtn.addEventListener('click', function () { sshKeyModal(root, kind, entry); });
+    var sshRemove = root.querySelectorAll('[data-ssh-remove]');
+    for (var s = 0; s < sshRemove.length; s++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var tag = btn.getAttribute('data-ssh-remove');
+          global.Ui.confirmDialog(t('ssh.remove.confirm', { tag: tag, name: name }), async function () {
+            try {
+              await global.Api[cfg.delKey](name, tag);
+              global.Ui.toast(t('ssh.removed'), 'success');
+              Pages[cfg.reload](root, name);
+            } catch (err) {
+              global.Ui.handleError(err, 'unix');
+            }
+          }, { danger: true, confirmLabel: t('common.delete') });
+        });
+      })(sshRemove[s]);
+    }
+  }
+
+  // Shared Enable/Edit dialog. kind = 'person' | 'svc' (gid + shell) |
+  // 'group' (gid). Only CHANGED fields are sent: the server
+  // purges-then-sets every field present, and it has no way to clear one,
+  // so an empty input = keep.
+  function unixModal(root, kind, entry) {
+    var cfg = UNIX_KINDS[kind];
+    var hasShell = cfg.shell;
+    var name = global.Api.attr(entry, 'name') || '';
+    var st = posixState(entry, cfg.posixClass);
     var body = '<form data-unix-form novalidate>' +
       (st.enabled ? '' : '<p data-unix-warn><span class="badge badge-warn">!</span> ' + esc(t('unix.enable.warn')) + '</p>') +
       global.Ui.fieldHtml({ name: 'gidnumber', label: t('unix.gid'), value: st.gid, help: st.enabled ? t('unix.gid.help.edit') : t('unix.gid.help.enable') }) +
-      (isPerson ? global.Ui.fieldHtml({ name: 'shell', label: t('unix.shell'), value: st.shell, placeholder: '/bin/bash', help: t('unix.shell.help') }) : '') +
+      (hasShell ? global.Ui.fieldHtml({ name: 'shell', label: t('unix.shell'), value: st.shell, placeholder: '/bin/bash', help: t('unix.shell.help') }) : '') +
       '</form>';
     var foot = '<button class="btn" data-cancel>' + esc(t('common.cancel')) + '</button>' +
       '<button class="btn btn-primary" data-submit>' + esc(st.enabled ? t('common.save') : t('unix.enable')) + '</button>';
@@ -980,27 +1027,25 @@
         form.addEventListener('submit', function (e) { e.preventDefault(); submit.click(); });
         submit.addEventListener('click', async function () {
           var data = { gidnumber: form.querySelector('[name=gidnumber]').value.trim() };
-          if (isPerson) data.shell = form.querySelector('[name=shell]').value.trim();
-          var result = isPerson ? global.Validation.unixAccountForm(data) : global.Validation.unixGroupForm(data);
+          if (hasShell) data.shell = form.querySelector('[name=shell]').value.trim();
+          var result = hasShell ? global.Validation.unixAccountForm(data) : global.Validation.unixGroupForm(data);
           if (!result.ok) {
             global.Ui.showFieldErrors(el, result.errors);
             return;
           }
           var payload = {};
           if (data.gidnumber !== '' && data.gidnumber !== st.gid) payload.gidnumber = Number(data.gidnumber);
-          if (isPerson && data.shell !== '' && data.shell !== st.shell) payload.shell = data.shell;
+          if (hasShell && data.shell !== '' && data.shell !== st.shell) payload.shell = data.shell;
           if (st.enabled && payload.gidnumber == null && payload.shell == null) {
             close();
             global.Ui.toast(t('unix.nochange'), 'info');
             return;
           }
           try {
-            if (isPerson) await global.Api.extendPersonUnix(name, payload);
-            else await global.Api.extendGroupUnix(name, payload);
+            await global.Api[cfg.extend](name, payload);
             close();
             global.Ui.toast(t('common.saved'), 'success');
-            if (isPerson) Pages.userDetail(root, name);
-            else Pages.groupDetail(root, name);
+            Pages[cfg.reload](root, name);
           } catch (err) {
             global.Ui.handleError(err, 'unix');
           }
@@ -1009,9 +1054,10 @@
     });
   }
 
-  function sshKeyModal(root, person) {
-    var name = global.Api.attr(person, 'name') || '';
-    var existingTags = global.Api.sshKeys(person)
+  function sshKeyModal(root, kind, entry) {
+    var cfg = UNIX_KINDS[kind];
+    var name = global.Api.attr(entry, 'name') || '';
+    var existingTags = global.Api.sshKeys(entry)
       .map(function (k) { return k.tag; })
       .filter(function (tag) { return !!tag; });
     var body = '<form data-ssh-form novalidate>' +
@@ -1049,10 +1095,10 @@
             return;
           }
           try {
-            await global.Api.addSshPublicKey(name, data.tag, data.key);
+            await global.Api[cfg.addKey](name, data.tag, data.key);
             close();
             global.Ui.toast(t('ssh.added'), 'success');
-            Pages.userDetail(root, name);
+            Pages[cfg.reload](root, name);
           } catch (err) {
             global.Ui.handleError(err, 'unix');
           }
@@ -1154,27 +1200,7 @@
     var editBtn = root.querySelector('[data-edit-user]');
     if (editBtn) editBtn.addEventListener('click', function () { userFormModal(root, person); });
 
-    var unixBtn = root.querySelector('[data-unix-edit]');
-    if (unixBtn) unixBtn.addEventListener('click', function () { unixModal(root, 'person', person); });
-    var sshAddBtn = root.querySelector('[data-ssh-add]');
-    if (sshAddBtn) sshAddBtn.addEventListener('click', function () { sshKeyModal(root, person); });
-    var sshRemove = root.querySelectorAll('[data-ssh-remove]');
-    for (var s = 0; s < sshRemove.length; s++) {
-      (function (btn) {
-        btn.addEventListener('click', function () {
-          var tag = btn.getAttribute('data-ssh-remove');
-          global.Ui.confirmDialog(t('ssh.remove.confirm', { tag: tag, name: name }), async function () {
-            try {
-              await global.Api.deleteSshPublicKey(name, tag);
-              global.Ui.toast(t('ssh.removed'), 'success');
-              Pages.userDetail(root, name);
-            } catch (err) {
-              global.Ui.handleError(err, 'unix');
-            }
-          }, { danger: true, confirmLabel: t('common.delete') });
-        });
-      })(sshRemove[s]);
-    }
+    wireUnixControls(root, 'person', person);
     var delBtn = root.querySelector('[data-delete-user]');
     if (delBtn) delBtn.addEventListener('click', function () {
       global.Ui.confirmDialog(t('users.delete.confirm', { name: name }), async function () {
@@ -1782,8 +1808,7 @@
 
     var editBtn = root.querySelector('[data-edit-group]');
     if (editBtn) editBtn.addEventListener('click', function () { groupFormModal(root, group); });
-    var unixBtn = root.querySelector('[data-unix-edit]');
-    if (unixBtn) unixBtn.addEventListener('click', function () { unixModal(root, 'group', group); });
+    wireUnixControls(root, 'group', group);
     var delBtn = root.querySelector('[data-delete-group]');
     if (delBtn) delBtn.addEventListener('click', function () {
       global.Ui.confirmDialog(t('groups.delete.confirm', { name: name }), async function () {
@@ -2393,8 +2418,14 @@
       }
       tk += '<p><button class="btn btn-primary" data-token-new>' + esc(t('svc.tokens.new')) + '</button></p>';
 
+      // POSIX / SSH cards: same rules as the user page (idm_unix_admins
+      // via idm_acp_account_unix_extend, whose target is every Account —
+      // service accounts included; read-only for others when returned).
+      var canUnix = global.Store.canManageUnix();
       root.innerHTML = '<h1 class="page-title">' + esc(t('svc.detail.title')) + ': <code>' + esc(name) + '</code></h1>' +
-        head + card(null, info) + card(t('svc.tokens'), tk);
+        head + card(null, info) + card(t('svc.tokens'), tk) +
+        posixAccountCard(en, canUnix) + sshKeysCard(en, canUnix);
+      wireUnixControls(root, 'svc', en);
 
       root.querySelector('[data-del-svc]').addEventListener('click', function () {
         global.Ui.confirmDialog(t('svc.delete.confirm', { name: name }), async function () {
