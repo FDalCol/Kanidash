@@ -374,18 +374,44 @@
       var y = i * rowH + 4;
       var w = Math.max(2, Math.round((it.count / max) * barW));
       var color = it.color || CHART_COLORS[i % CHART_COLORS.length];
-      var row = '<text x="' + (labelW - 8) + '" y="' + (y + rowH / 2 + 2) + '" text-anchor="end" class="chart-label">' +
+      out += '<text x="' + (labelW - 8) + '" y="' + (y + rowH / 2 + 2) + '" text-anchor="end" class="chart-label">' +
         esc(it.label) + '</text>' +
         '<rect x="' + labelW + '" y="' + y + '" width="' + w + '" height="' + (rowH - 10) +
         '" rx="3" fill="' + color + '"/>' +
         '<text x="' + (labelW + w + 6) + '" y="' + (y + rowH / 2 + 2) + '" class="chart-value">' +
         esc(String(it.count)) + '</text>';
-      // Optional per-row link (plain href, no handlers — strict CSP).
-      out += it.href
-        ? '<a href="' + esc(it.href) + '" class="chart-link">' + row + '</a>'
-        : row;
     }
     out += '</svg></div>';
+    return out;
+  }
+
+  // Horizontal bar list in HTML, for cards of any width: each row shows
+  // the label (left) and count (right) as normal page text above a
+  // full-width bar. Only the bar itself is a tiny text-free SVG that
+  // stretches (preserveAspectRatio="none"), so nothing gets scaled down.
+  // Widths are SVG attributes, never style attributes (strict CSP).
+  // items: [{label, count, href?, color?}]; opts.label = accessible name.
+  function barList(items, opts) {
+    opts = opts || {};
+    var max = 0;
+    for (var i = 0; i < items.length; i++) if (items[i].count > max) max = items[i].count;
+    var out = '<div class="chart chart-barlist"><ol class="bar-list" aria-label="' +
+      esc(opts.label || 'bar chart') + '">';
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      var pct = max > 0 ? (it.count / max) * 100 : 0;
+      if (it.count > 0 && pct < 1.5) pct = 1.5;
+      var color = it.color || CHART_COLORS[i % CHART_COLORS.length];
+      var row = '<span class="bar-head"><span class="bar-name" title="' + esc(it.label) + '">' +
+        esc(it.label) + '</span><span class="bar-count">' + esc(String(it.count)) + '</span></span>' +
+        '<svg class="bar-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
+        '<rect class="bar-bg" x="0" y="0" width="100" height="10"/>' +
+        '<rect x="0" y="0" width="' + pct.toFixed(2) + '" height="10" fill="' + esc(color) + '"/></svg>';
+      out += '<li>' + (it.href
+        ? '<a class="bar-row" href="' + esc(it.href) + '">' + row + '</a>'
+        : '<span class="bar-row">' + row + '</span>') + '</li>';
+    }
+    out += '</ol></div>';
     return out;
   }
 
@@ -537,6 +563,7 @@
     bindPagination: bindPagination,
     svgPie: svgPie,
     svgBars: svgBars,
+    barList: barList,
     svgRing: svgRing,
     fieldHtml: fieldHtml,
     showFieldErrors: showFieldErrors,

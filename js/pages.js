@@ -132,7 +132,7 @@
       return { label: g.label, count: g.count, href: '#/groups/' + encodeURIComponent(g.label) };
     });
     if (!items.length) return '<p class="muted">' + esc(t('dash.groupChart.empty')) + '</p>';
-    return global.Ui.svgBars(items, { label: t('dash.groupChart') });
+    return global.Ui.barList(items, { label: t('dash.groupChart') });
   }
 
   function statCard(label, value) {

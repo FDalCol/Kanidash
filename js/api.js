@@ -284,7 +284,7 @@
 
     // Direct members per non-builtin group (the `member` attribute, not
     // nested or dynamic membership), most members first, ties by name.
-    // Items carry `label` + `count`, the shape Ui.svgBars draws.
+    // Items carry `label` + `count`, the shape the Ui bar charts draw.
     membersPerGroup: function (groups) {
       var out = [];
       for (var i = 0; i < (groups || []).length; i++) {

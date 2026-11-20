@@ -1414,7 +1414,7 @@ async function main() {
       await sleep(20);
       const view = w.document.getElementById('view');
       assertEq(view.querySelectorAll('.stat-card').length, 5, 'five stat cards (4 stats + domain card from GET /v1/domain)');
-      assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bars + ring charts');
+      assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bar list + ring charts');
       assertIncludes(view.innerHTML, 'Your roles', 'roles card');
       assertIncludes(view.innerHTML, 'idm_admins', 'role chip');
       // Audit is documented as server-log-only (Kanidm 1.10 has no audit API)
@@ -1459,16 +1459,33 @@ async function main() {
       await sleep(20);
       const chart = groupChartCard(w);
       assert(chart, 'chart card titled "Direct members per group"');
-      const labels = Array.from(chart.querySelectorAll('.chart-label')).map((n) => n.textContent);
+      const labels = Array.from(chart.querySelectorAll('.bar-name')).map((n) => n.textContent);
       assertEq(labels.length, 8, 'at most 8 bars');
       assertEq(labels.join(','), 'a&b <x>,team-10,team-09,team-08,team-07,team-06,team-05,team-04',
         'group names shown, ordered by direct members');
       assert(labels.indexOf('idm_admins') < 0 && labels.indexOf('idm_all_persons') < 0, 'builtin groups excluded');
-      const links = Array.from(chart.querySelectorAll('a.chart-link'));
+      const counts = Array.from(chart.querySelectorAll('.bar-count')).map((n) => n.textContent);
+      assertEq(counts.join(','), '20,10,9,8,7,6,5,4', 'member count next to each name');
+      // Readable at any card width: names/counts are HTML text above the
+      // bar; the stretched SVG bars carry no text; widths are relative.
+      assert(!chart.querySelector('svg text'), 'no SVG text that would be scaled down');
+      const rows = Array.from(chart.querySelectorAll('ol.bar-list > li'));
+      assertEq(rows.length, 8, 'one list row per group');
+      const head = rows[0].querySelector('.bar-head');
+      const track = rows[0].querySelector('svg.bar-track');
+      assert(head && track && head.compareDocumentPosition(track) === w.Node.DOCUMENT_POSITION_FOLLOWING,
+        'name/count come BEFORE (above) the bar');
+      assertEq(track.getAttribute('preserveAspectRatio'), 'none', 'bar stretches to the card width');
+      const fills = rows.map((r) => r.querySelector('svg.bar-track rect:not(.bar-bg)').getAttribute('width'));
+      assertEq(fills[0], '100.00', 'largest group spans the full width');
+      assertEq(fills[1], '50.00', 'others proportional to the largest');
+      assertEq(chart.querySelector('ol.bar-list').getAttribute('aria-label'), 'Direct members per group (top 8)',
+        'list has an accessible name');
+      const links = Array.from(chart.querySelectorAll('a.bar-row'));
       assertEq(links.length, 8, 'one link per bar');
       assertEq(links[0].getAttribute('href'), '#/groups/a%26b%20%3Cx%3E', 'link escaped + URI-encoded');
       assertEq(links[1].getAttribute('href'), '#/groups/team-10', 'link to the group page');
-      assert(!chart.querySelector('[onclick], script'), 'no inline handlers (CSP)');
+      assert(!chart.querySelector('[onclick], [style], script'), 'no inline handlers or style attributes (CSP)');
       dom.window.close();
     });
 
