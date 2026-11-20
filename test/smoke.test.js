@@ -786,6 +786,28 @@ async function main() {
     assert(at('GET', '/domain'), 'GET /v1/domain');
   });
 
+  await test('API client: members-per-group — label field, builtin groups excluded, sorted', () => {
+    const g = (name, members, extra) => ({ attrs: Object.assign({ name: [name], member: members }, extra || {}) });
+    // builtin by class (base.rs:84-88) and/or reserved UUID range (uuids.rs DYNAMIC_RANGE_MINIMUM_UUID)
+    assert(env.Api.isBuiltin(g('idm_admins', [], { class: ['group', 'object', 'Builtin'], uuid: ['00000000-0000-0000-0000-000000000001'] })), 'class + UUID');
+    assert(env.Api.isBuiltin(g('old', [], { class: ['group'], uuid: ['00000000-0000-0000-0000-000000000035'] })), 'UUID prefix alone');
+    assert(env.Api.isBuiltin(g('marked', [], { class: ['builtin'] })), 'class alone');
+    assert(!env.Api.isBuiltin(g('idm_lookalike', [], { class: ['group'], uuid: ['00000000-0000-0000-0001-000000000000'] })),
+      'first dynamic UUID and an idm_ name are NOT builtin');
+    assert(!env.Api.isBuiltin(g('ops', [], { uuid: ['a1b2c3d4-0000-4000-8000-000000000000'] })), 'normal group');
+    const out = env.Api.membersPerGroup([
+      g('system_admins', ['admin'], { class: ['builtin', 'group'] }),
+      g('beta', ['a', 'b']),
+      g('alpha', ['a', 'b']),
+      g('big', ['a', 'b', 'c']),
+      g('empty', [])
+    ]);
+    assertEq(JSON.stringify(out),
+      JSON.stringify([{ label: 'big', count: 3 }, { label: 'alpha', count: 2 }, { label: 'beta', count: 2 }, { label: 'empty', count: 0 }]),
+      'label + count, builtin dropped, by count then name');
+    assertEq(env.Api.membersPerGroup([]).length, 0, 'empty input');
+  });
+
   await test('API client: group payloads never send displayname (ACP-illegal on groups)', async () => {
     // Groups have no writable displayname upstream: dl14/dl15
     // idm_acp_group_manage create/modify attrs = Name/Description/Mail/
@@ -1158,7 +1180,8 @@ async function main() {
       'users list + RBAC gating', 'groups list', 'profile', 'recycle bin', 'sessions UAT',
       'settings no-mock', 'XSS inert injection', 'bulk add-to-group', 'bulk expiry',
       'groups membership CSV import', 'reports page', 'reports pure helpers',
-      'perf 5k directory', 'a11y shell landmarks', 'locale packs']) skip(n, 'jsdom missing');
+      'perf 5k directory', 'a11y shell landmarks', 'locale packs',
+      'dashboard members-per-group bars', 'dashboard members-per-group empty']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1221,7 +1244,7 @@ async function main() {
           activeUsers: 1, passkeyOnlyUsers: 0, people: fakePeople, groups: fakeGroups
         }),
         analytics: async () => ({
-          membersPerGroup: fakeGroups.map((g) => ({ name: g.attrs.name[0], count: g.attrs.member.length })),
+          membersPerGroup: env.Api.membersPerGroup(fakeGroups),
           passkeyUsers: 1, totalUsers: fakePeople.length, passkeyAdoption: 33
         }),
         listPeople: async () => fakePeople,
@@ -1397,6 +1420,69 @@ async function main() {
       // Audit is documented as server-log-only (Kanidm 1.10 has no audit API)
       assertIncludes(view.innerHTML, 'Audit logs', 'audit-logs info card');
       assertIncludes(view.innerHTML, 'docker logs', 'points to the server log');
+      dom.window.close();
+    });
+
+    // Feeds the dashboard the real membersPerGroup() over custom groups.
+    function dashWithGroups(groups) {
+      const dom = makeDom(['idm_admins']);
+      const w = dom.window;
+      w.Api.analytics = async () => ({
+        membersPerGroup: env.Api.membersPerGroup(groups),
+        passkeyUsers: 1, totalUsers: fakePeople.length, passkeyAdoption: 33
+      });
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      return dom;
+    }
+    function groupChartCard(w) {
+      return Array.from(w.document.querySelectorAll('#view .card'))
+        .find((c) => c.textContent.indexOf('Direct members per group') >= 0);
+    }
+
+    await test('dashboard: members-per-group bars — names, builtin excluded, top 8, links', async () => {
+      const groups = [
+        { attrs: { name: ['idm_admins'], class: ['builtin', 'group', 'object'], uuid: ['00000000-0000-0000-0000-000000000001'],
+          member: Array.from({ length: 50 }, (_, i) => 'u' + i) } },
+        { attrs: { name: ['idm_all_persons'], class: ['group', 'object'], uuid: ['00000000-0000-0000-0000-000000000035'],
+          member: Array.from({ length: 40 }, (_, i) => 'u' + i) } }
+      ];
+      for (let i = 1; i <= 10; i++) {
+        groups.push({ attrs: { name: ['team-' + String(i).padStart(2, '0')], class: ['group', 'object'],
+          uuid: ['a1b2c3d4-0000-4000-8000-0000000000' + String(i).padStart(2, '0')],
+          member: Array.from({ length: i }, (_, k) => 'm' + k) } });
+      }
+      groups.push({ attrs: { name: ['a&b <x>'], class: ['group'], uuid: ['b1b2c3d4-0000-4000-8000-000000000000'],
+        member: Array.from({ length: 20 }, (_, k) => 'm' + k) } });
+      const dom = dashWithGroups(groups);
+      const w = dom.window;
+      await sleep(20);
+      const chart = groupChartCard(w);
+      assert(chart, 'chart card titled "Direct members per group"');
+      const labels = Array.from(chart.querySelectorAll('.chart-label')).map((n) => n.textContent);
+      assertEq(labels.length, 8, 'at most 8 bars');
+      assertEq(labels.join(','), 'a&b <x>,team-10,team-09,team-08,team-07,team-06,team-05,team-04',
+        'group names shown, ordered by direct members');
+      assert(labels.indexOf('idm_admins') < 0 && labels.indexOf('idm_all_persons') < 0, 'builtin groups excluded');
+      const links = Array.from(chart.querySelectorAll('a.chart-link'));
+      assertEq(links.length, 8, 'one link per bar');
+      assertEq(links[0].getAttribute('href'), '#/groups/a%26b%20%3Cx%3E', 'link escaped + URI-encoded');
+      assertEq(links[1].getAttribute('href'), '#/groups/team-10', 'link to the group page');
+      assert(!chart.querySelector('[onclick], script'), 'no inline handlers (CSP)');
+      dom.window.close();
+    });
+
+    await test('dashboard: members-per-group empty state when only builtin groups exist', async () => {
+      const dom = dashWithGroups([
+        { attrs: { name: ['idm_admins'], class: ['builtin', 'group'], member: ['admin'] } },
+        { attrs: { name: ['system_admins'], uuid: ['00000000-0000-0000-0000-000000000019'], member: ['admin'] } }
+      ]);
+      const w = dom.window;
+      await sleep(20);
+      const chart = groupChartCard(w);
+      assert(chart, 'chart card still present');
+      assert(!chart.querySelector('svg'), 'no empty chart');
+      assertIncludes(chart.textContent, 'No groups yet besides Kanidm', 'empty-state message');
       dom.window.close();
     });
 

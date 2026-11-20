@@ -374,12 +374,16 @@
       var y = i * rowH + 4;
       var w = Math.max(2, Math.round((it.count / max) * barW));
       var color = it.color || CHART_COLORS[i % CHART_COLORS.length];
-      out += '<text x="' + (labelW - 8) + '" y="' + (y + rowH / 2 + 2) + '" text-anchor="end" class="chart-label">' +
+      var row = '<text x="' + (labelW - 8) + '" y="' + (y + rowH / 2 + 2) + '" text-anchor="end" class="chart-label">' +
         esc(it.label) + '</text>' +
         '<rect x="' + labelW + '" y="' + y + '" width="' + w + '" height="' + (rowH - 10) +
         '" rx="3" fill="' + color + '"/>' +
         '<text x="' + (labelW + w + 6) + '" y="' + (y + rowH / 2 + 2) + '" class="chart-value">' +
         esc(String(it.count)) + '</text>';
+      // Optional per-row link (plain href, no handlers — strict CSP).
+      out += it.href
+        ? '<a href="' + esc(it.href) + '" class="chart-link">' + row + '</a>'
+        : row;
     }
     out += '</svg></div>';
     return out;
