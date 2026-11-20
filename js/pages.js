@@ -1706,15 +1706,20 @@
       var results = await Promise.all([
         global.Api.getGroup(name),
         global.Api.listPeople().catch(function () { return []; }),
-        global.Api.listGroups()
+        global.Api.listGroups(),
+        // Service accounts can be group members (member is a plain
+        // reference; plugins/memberof.rs gives any referenced entry the
+        // memberof class). Listing them may be denied to group admins —
+        // tolerate it: the page then simply offers no service accounts.
+        global.Api.listServiceAccounts().catch(function () { return []; })
       ]);
-      renderGroupDetail(root, results[0], results[1] || [], results[2] || []);
+      renderGroupDetail(root, results[0], results[1] || [], results[2] || [], results[3] || []);
     } catch (err) {
       loadError(root, err, 'groups');
     }
   };
 
-  function renderGroupDetail(root, group, people, allGroups) {
+  function renderGroupDetail(root, group, people, allGroups, svcAccounts) {
     var name = global.Api.attr(group, 'name') || '';
     var members = global.Api.attrs(group, 'member');
     var managedBy = global.Store.stripDomain(global.Api.attr(group, 'entry_managed_by') || '');
@@ -1734,6 +1739,11 @@
       var pn = global.Api.attr(people[i], 'name') || '';
       if (pn) peopleNames[pn] = true;
     }
+    var svcNames = {};
+    for (i = 0; i < (svcAccounts || []).length; i++) {
+      var sn = global.Api.attr(svcAccounts[i], 'name') || '';
+      if (sn) svcNames[sn] = true;
+    }
 
     var memberRows = [];
     var nested = [];
@@ -1750,6 +1760,7 @@
       {
         key: 'member', label: t('group.detail.members'), render: function (m) {
           if (peopleNames[m]) return '<a class="link" href="#/users/' + encodeURIComponent(m) + '">' + esc(m) + '</a>';
+          if (svcNames[m]) return '<a class="link" href="#/svcaccounts/' + encodeURIComponent(m) + '">' + esc(m) + '</a>';
           return esc(m);
         }
       },
@@ -1768,11 +1779,16 @@
     for (i = 0; i < nested.length; i++) memberSet[nested[i]] = true;
     var addablePeople = Object.keys(peopleNames).filter(function (n) { return !memberSet[n]; }).sort();
     var addableGroups = Object.keys(groupSet).filter(function (n) { return !memberSet[n] && n !== name; }).sort();
+    var addableSvcs = Object.keys(svcNames).filter(function (n) { return !memberSet[n]; }).sort();
 
     var addOptions = '<optgroup label="Users">' +
       addablePeople.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') +
       '</optgroup><optgroup label="Groups">' +
-      addableGroups.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</optgroup>';
+      addableGroups.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</optgroup>' +
+      (addableSvcs.length
+        ? '<optgroup label="' + esc(t('group.detail.addMember.svc')) + '" data-svc-optgroup>' +
+          addableSvcs.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</optgroup>'
+        : '');
 
     var nestedChips = nested.length
       ? nested.map(function (n) {
@@ -1797,7 +1813,7 @@
 
     var membersCard = card(t('group.detail.members'),
       membersTable +
-      (canEditMembers && (addablePeople.length || addableGroups.length)
+      (canEditMembers && (addablePeople.length || addableGroups.length || addableSvcs.length)
         ? '<div class="inline-form"><select class="input" data-add-member-select aria-label="' + esc(t('group.detail.addMember')) + '">' + addOptions + '</select>' +
           '<button class="btn btn-sm" data-add-member>' + esc(t('common.create')) + '</button></div>'
         : ''));

@@ -1344,7 +1344,8 @@ async function main() {
       'groups membership CSV import', 'reports page', 'reports pure helpers',
       'perf 5k directory', 'a11y shell landmarks', 'locale packs',
       'user detail POSIX card', 'user detail SSH keys card', 'user detail POSIX/SSH read-only',
-      'group detail POSIX row', 'service account POSIX/SSH cards', 'service account POSIX/SSH read-only']) skip(n, 'jsdom missing');
+      'group detail POSIX row', 'service account POSIX/SSH cards', 'service account POSIX/SSH read-only',
+      'group detail service-account members', 'group detail service-account listing denied']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -2305,6 +2306,70 @@ async function main() {
       assert(view.querySelector('[data-unix-readonly]') && view.querySelector('[data-ssh-readonly]'), 'read-only notes');
       assertEq(view.querySelectorAll('[data-ssh-row]').length, 1, 'returned key listed');
       assert(!view.querySelector('[data-unix-edit]') && !view.querySelector('[data-ssh-add]') && !view.querySelector('[data-ssh-remove]'), 'no write buttons without the role');
+      dom.window.close();
+    });
+
+    await test('group detail: service accounts in the add-member menu (non-members only), linked in the table, real POST _attr/member', async () => {
+      // member is a plain reference on groups (schema group class: systemmay
+      // Member); the memberof plugin makes any referenced entry
+      // memberof-capable; idm_acp_group_manage / idm_acp_group_entry_manager
+      // gate on the TARGET group, not on the member's class.
+      const dom = makeDom(['idm_group_admins']);
+      const w = dom.window;
+      const fake = w.Api;
+      w.eval(readFile('js/api.js'));            // fresh REAL client …
+      const realAdd = w.Api.addGroupMember;     // … keep only the method under test
+      w.Api = Object.assign({}, fake, { addGroupMember: realAdd });
+      const fetches = [];
+      w.fetch = async (url, init) => {
+        fetches.push({ url, method: init.method, body: init.body });
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => 'null' };
+      };
+      const bots = { attrs: { name: ['bots'], class: ['object', 'group'], member: ['svc-ci@idm.example.test', 'alice@idm.example.test'] } };
+      w.Api.getGroup = async () => bots;
+      w.Api.listServiceAccounts = async () => [
+        { attrs: { name: ['svc-ci'] } }, { attrs: { name: ['svc-backup'] } }, { attrs: { name: ['svc-mon'] } }
+      ];
+      w.location.hash = '#/groups/bots';
+      w.App.route();
+      await sleep(40);
+      const view = w.document.getElementById('view');
+      const og = view.querySelector('[data-svc-optgroup]');
+      assert(og, 'Service accounts optgroup rendered');
+      assertEq(og.getAttribute('label'), 'Service accounts', 'optgroup label from i18n');
+      const opts = [...og.querySelectorAll('option')].map((o) => o.value);
+      assertEq(JSON.stringify(opts), JSON.stringify(['svc-backup', 'svc-mon']), 'only non-member service accounts offered');
+      assert(view.querySelector('a[href="#/svcaccounts/svc-ci"]'), 'service-account member links to its page');
+      assert(view.querySelector('a[href="#/users/alice"]'), 'person member link unchanged');
+      view.querySelector('[data-add-member-select]').value = 'svc-mon';
+      view.querySelector('[data-add-member]').click();
+      await sleep(30);
+      const post = fetches.find((f) => f.method === 'POST');
+      assert(post, 'a POST was sent');
+      assertEq(post.url, 'https://idm.example.test/v1/group/bots/_attr/member', 'POST /v1/group/{id}/_attr/member');
+      assertEq(post.body, '["svc-mon"]', 'service-account name as the member value');
+      dom.window.close();
+    });
+
+    await test('group detail: service-account listing denied or no member rights → no optgroup, page intact', async () => {
+      let dom = makeDom(['idm_group_admins']);
+      let w = dom.window;
+      w.Api.listServiceAccounts = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      w.location.hash = '#/groups/staff';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, 'Group: staff', 'page renders despite the 403');
+      assert(!view.querySelector('[data-svc-optgroup]'), 'no service-account optgroup when listing is denied');
+      assert(view.querySelector('[data-add-member-select]'), 'people/groups still addable');
+      dom.window.close();
+      dom = makeDom(['idm_people_admins']);
+      w = dom.window;
+      w.location.hash = '#/groups/staff';
+      w.App.route();
+      await sleep(40);
+      view = w.document.getElementById('view');
+      assert(!view.querySelector('[data-add-member-select]'), 'no add-member menu without canEditMembers');
       dom.window.close();
     });
 

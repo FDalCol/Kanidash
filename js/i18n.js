@@ -279,6 +279,7 @@
     'group.detail.title': 'Group: {name}',
     'group.detail.members': 'Members',
     'group.detail.addMember': 'Add member…',
+    'group.detail.addMember.svc': 'Service accounts',
     'group.detail.nested': 'Nested groups',
     'group.detail.effectiveCount': 'Effective member count',
     'group.detail.managedBy': 'Managed by',
