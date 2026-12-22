@@ -1444,6 +1444,17 @@ async function main() {
     const img = it.match(/SHENASA_IT_IMAGE:-kanidm\/server:([^}\s]+)\}/);
     assert(img, 'integration.sh exposes a default Kanidm image');
     assert(/^\d+\.\d+\.\d+$/.test(img[1]), `integration default image is a pinned release (${img[1]}), never :latest`);
+    // CI matrix: pinned releases only, and every Kanidm line the UI declares
+    // as supported is really exercised (the docs once claimed more).
+    const matrix = ci.match(/^\s*kanidm: \[([^\]]+)\]/m);
+    assert(matrix, 'CI runs the integration suite on a matrix of Kanidm versions');
+    const ciTags = matrix[1].split(',').map((s) => s.trim().replace(/^'|'$/g, ''));
+    for (const tag of ciTags) assert(/^\d+\.\d+\.\d+$/.test(tag), `CI Kanidm tag "${tag}" is a pinned release`);
+    assertIncludes(ci, 'SHENASA_IT_IMAGE: kanidm/server:${{ matrix.kanidm }}', 'the matrix selects the server image');
+    const ciLines = ciTags.map((t) => t.split('.').slice(0, 2).join('.'));
+    for (const [major, minor] of loadModules({}).Store.SUPPORTED_KANIDM) {
+      assert(ciLines.includes(`${major}.${minor}`), `supported Kanidm ${major}.${minor} is covered by CI (${ciTags.join(', ')})`);
+    }
     // Create envelope verified against libs/client/src/oauth.rs — attrs are
     // name/displayname/oauth2_rs_origin_landing; the internal class attr
     // (oauth2_rs_name) is rejected by the schema on create. Match the

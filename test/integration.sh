@@ -2,10 +2,11 @@
 #
 # integration.sh — brings up a REAL Kanidm container on localhost and
 # verifies the operations Shenasa performs: person/group creation,
-# membership, RBAC role grants, and the OAuth2 client + OIDC discovery the
-# SSO flow relies on.
+# membership, RBAC role grants, POSIX extension, SSH public keys, service
+# accounts, the shape of GET /v1/domain, and the OAuth2 client + OIDC
+# discovery the SSO flow relies on.
 #
-# Requires: docker, openssl, curl, jq.
+# Requires: docker, openssl, curl, jq, ssh-keygen.
 # Everything happens against the live server; there are no mocks.
 #
 set -euo pipefail
@@ -23,6 +24,7 @@ need docker
 need openssl
 need curl
 need jq
+need ssh-keygen
 
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -73,29 +75,37 @@ done
 [ $TRIES -lt 90 ] || { docker logs "$NAME" >&2 || true; die "server did not become ready"; }
 log "server is ready."
 
-# --- 3. Recover idm_admin -------------------------------------------------------
-log "recovering idm_admin…"
-RECOVER_OUT=$(docker exec -i "$NAME" kanidmd recover-account idm_admin 2>&1) || {
-  printf '%s\n' "$RECOVER_OUT" >&2
-  die "recover-account failed"
-}
-PW=$(printf '%s\n' "$RECOVER_OUT" | sed -n 's/.*new_password: "\([^"]*\)".*/\1/p' | head -n1)
-[ -n "$PW" ] || { printf '%s\n' "$RECOVER_OUT" >&2; die "could not parse new password"; }
-
-# --- 4. REST login ----------------------------------------------------------------
-JAR="$WORK/cookies.txt"
+# --- 3. Recover + REST login ------------------------------------------------------
 auth_step() {
   curl -fsS --cacert "$WORK/ca.pem" -c "$JAR" -b "$JAR" \
     -H 'Content-Type: application/json' -H 'Accept: application/json' \
     -X POST "$ORIGIN/v1/auth" -d "$1"
 }
-log "logging in over /v1/auth…"
-auth_step '{"step":{"init":"idm_admin"}}' >/dev/null || die "auth init failed"
-auth_step '{"step":{"begin":"password"}}' >/dev/null || die "auth begin failed"
-RESP=$(auth_step "$(jq -nc --arg pw "$PW" '{step:{cred:{password:$pw}}}')") || die "auth cred failed"
-TOKEN=$(printf '%s' "$RESP" | jq -r '.state.success // .token // .jwt // empty')
-[ -n "$TOKEN" ] || { printf '%s\n' "$RESP" >&2; die "no session token"; }
-log "authenticated."
+
+# Recovers a built-in account and signs in over /v1/auth. Sets TOKEN and uses
+# the cookie jar JAR; a caller that declares both `local` keeps the session
+# to itself.
+login() { # account
+  local out pw resp
+  log "recovering $1…"
+  out=$(docker exec -i "$NAME" kanidmd recover-account "$1" 2>&1) || {
+    printf '%s\n' "$out" >&2
+    die "recover-account $1 failed"
+  }
+  pw=$(printf '%s\n' "$out" | sed -n 's/.*new_password: "\([^"]*\)".*/\1/p' | head -n1)
+  [ -n "$pw" ] || { printf '%s\n' "$out" >&2; die "could not parse new password"; }
+  log "logging in as $1 over /v1/auth…"
+  auth_step "$(jq -nc --arg u "$1" '{step:{init:$u}}')" >/dev/null || die "auth init failed"
+  auth_step '{"step":{"begin":"password"}}' >/dev/null || die "auth begin failed"
+  resp=$(auth_step "$(jq -nc --arg pw "$pw" '{step:{cred:{password:$pw}}}')") || die "auth cred failed"
+  TOKEN=$(printf '%s' "$resp" | jq -r '.state.success // .token // .jwt // empty')
+  [ -n "$TOKEN" ] || { printf '%s\n' "$resp" >&2; die "no session token"; }
+  log "authenticated as $1."
+}
+
+JAR="$WORK/cookies.txt"
+TOKEN=
+login idm_admin
 
 api() { # method path [json]
   local method=$1 path=$2 body=${3:-}
@@ -108,6 +118,26 @@ api() { # method path [json]
       -H 'Accept: application/json' -X "$method" "$ORIGIN$path"
   fi
 }
+
+# --- 4. Read-back checks ----------------------------------------------------------
+# Each one re-reads the entry. The uuid guard keeps the negative checks honest:
+# a missing entry (JSON null) must not count as "value absent".
+has_value() { # path attr value
+  api GET "$1" | jq -e --arg a "$2" --arg v "$3" \
+    '.attrs.uuid[0] != null and ((.attrs[$a] // []) | index($v) != null)' >/dev/null
+}
+lacks_value() { # path attr value
+  api GET "$1" | jq -e --arg a "$2" --arg v "$3" \
+    '.attrs.uuid[0] != null and ((.attrs[$a] // []) | index($v) == null)' >/dev/null
+}
+lacks_attr() { # path attr
+  api GET "$1" | jq -e --arg a "$2" \
+    '.attrs.uuid[0] != null and ((.attrs[$a] // []) | length == 0)' >/dev/null
+}
+has_gid() { # path — any numeric gidnumber
+  api GET "$1" | jq -e '(.attrs.gidnumber[0] // "") | test("^[0-9]+$")' >/dev/null
+}
+urlenc() { jq -rn --arg s "$1" '$s | @uri'; }   # same escaping as encodeURIComponent for "/"
 
 # --- 5. Person / group / membership / RBAC ---------------------------------------
 PERSON=it_user_$$
@@ -175,6 +205,103 @@ api GET "/v1/group/idm_service_desk" | jq -e --arg m "$PERSON" \
   '([.attrs.member[]? | split("@")[0]] | index($m)) != null' >/dev/null \
   || die "verify role grant failed"
 log "RBAC grant verified."
+
+# --- 5c. Service accounts: create + group membership -------------------------------
+SVC=it_svc_$$
+log "creating service account $SVC…"
+api POST /v1/service_account "$(jq -nc --arg n "$SVC" \
+  '{attrs:{name:[$n], displayname:["IT Service"], entry_managed_by:["idm_admins"]}}')" >/dev/null \
+  || die "create service account failed"
+has_value "/v1/service_account/$SVC" name "$SVC" || die "verify service account failed"
+has_value "/v1/service_account/$SVC" entry_managed_by "idm_admins@localhost" \
+  || die "verify service account manager failed"
+
+log "service account as a member of $GROUP…"
+api POST "/v1/group/$GROUP/_attr/member" "$(jq -nc --arg m "$SVC@localhost" '[$m]')" >/dev/null \
+  || die "add service account member failed"
+has_value "/v1/group/$GROUP" member "$SVC@localhost" || die "verify service account membership failed"
+api DELETE "/v1/group/$GROUP/_attr/member" "$(jq -nc --arg m "$SVC@localhost" '[$m]')" >/dev/null \
+  || die "remove service account member failed"
+lacks_value "/v1/group/$GROUP" member "$SVC@localhost" || die "service account is still a member"
+has_value "/v1/group/$GROUP" member "$PERSON@localhost" || die "removing one member dropped the others"
+log "service account membership verified."
+
+# --- 5d. POSIX extension ------------------------------------------------------------
+# Same bodies as the UI, which sends only the fields that change: {} on first
+# enable (the server derives a gidnumber), then gidnumber + shell, then shell.
+check_account_unix() { # path gid
+  lacks_value "$1" class posixaccount || die "$1 is already a POSIX account"
+  api POST "$1/_unix" '{}' >/dev/null || die "enable POSIX failed on $1"
+  has_value "$1" class posixaccount || die "verify posixaccount class failed on $1"
+  has_gid "$1" || die "the server derived no gidnumber on $1"
+  api POST "$1/_unix" "$(jq -nc --argjson g "$2" '{gidnumber:$g, shell:"/bin/bash"}')" >/dev/null \
+    || die "set gidnumber and shell failed on $1"
+  has_value "$1" gidnumber "$2" || die "verify gidnumber failed on $1"
+  has_value "$1" loginshell /bin/bash || die "verify login shell failed on $1"
+  api POST "$1/_unix" '{"shell":"/bin/zsh"}' >/dev/null || die "change shell failed on $1"
+  has_value "$1" loginshell /bin/zsh || die "verify changed login shell failed on $1"
+  lacks_value "$1" loginshell /bin/bash || die "the old login shell is still set on $1"
+  has_value "$1" gidnumber "$2" || die "changing the shell altered the gidnumber on $1"
+}
+log "POSIX extension on a person…"
+check_account_unix "/v1/person/$PERSON" 20001
+log "POSIX extension on a service account…"
+check_account_unix "/v1/service_account/$SVC" 20002
+
+log "POSIX extension on a group…"
+lacks_value "/v1/group/$GROUP" class posixgroup || die "group is already a POSIX group"
+api POST "/v1/group/$GROUP/_unix" '{}' >/dev/null || die "enable POSIX on group failed"
+has_value "/v1/group/$GROUP" class posixgroup || die "verify posixgroup class failed"
+has_gid "/v1/group/$GROUP" || die "the server derived no gidnumber on the group"
+api POST "/v1/group/$GROUP/_unix" '{"gidnumber":20003}' >/dev/null || die "set group gidnumber failed"
+has_value "/v1/group/$GROUP" gidnumber 20003 || die "verify group gidnumber failed"
+log "POSIX extension verified."
+
+# --- 5e. SSH public keys -------------------------------------------------------------
+# The entry lists keys as "tag: key". The UI refuses "/" in new tags, but it
+# must be able to remove such tags when they were created elsewhere.
+ssh-keygen -q -t ed25519 -N '' -C 'it@laptop' -f "$WORK/ssh_a"
+ssh-keygen -q -t ed25519 -N '' -C 'it@backup' -f "$WORK/ssh_b"
+KEY_A=$(cat "$WORK/ssh_a.pub")
+KEY_B=$(cat "$WORK/ssh_b.pub")
+check_ssh_keys() { # path
+  local slash='site-a/laptop' plain='backup'
+  lacks_attr "$1" ssh_publickey || die "$1 already has SSH keys"
+  api POST "$1/_ssh_pubkeys" "$(jq -nc --arg t "$slash" --arg k "$KEY_A" '[$t,$k]')" >/dev/null \
+    || die "add SSH key with a slash in the tag failed on $1"
+  has_value "$1" ssh_publickey "$slash: $KEY_A" || die "verify SSH key '$slash' failed on $1"
+  api POST "$1/_ssh_pubkeys" "$(jq -nc --arg t "$plain" --arg k "$KEY_B" '[$t,$k]')" >/dev/null \
+    || die "add SSH key failed on $1"
+  has_value "$1" ssh_publickey "$plain: $KEY_B" || die "verify SSH key '$plain' failed on $1"
+  api DELETE "$1/_ssh_pubkeys/$(urlenc "$slash")" >/dev/null \
+    || die "remove SSH key with a slash in the tag failed on $1"
+  lacks_value "$1" ssh_publickey "$slash: $KEY_A" || die "SSH key '$slash' is still there on $1"
+  has_value "$1" ssh_publickey "$plain: $KEY_B" || die "removing one SSH key dropped the other on $1"
+  api DELETE "$1/_ssh_pubkeys/$(urlenc "$plain")" >/dev/null || die "remove SSH key failed on $1"
+  lacks_attr "$1" ssh_publickey || die "SSH key '$plain' is still there on $1"
+}
+log "SSH public keys on a person…"
+check_ssh_keys "/v1/person/$PERSON"
+log "SSH public keys on a service account…"
+check_ssh_keys "/v1/service_account/$SVC"
+log "SSH public keys verified."
+
+# --- 5f. GET /v1/domain ---------------------------------------------------------------
+# Always a LIST, never a bare entry: one entry for domain_admins (the built-in
+# admin account), a list without the entry's data for everybody else.
+log "shape of GET /v1/domain without domain rights…"
+api GET /v1/domain | jq -e 'type == "array"' >/dev/null || die "/v1/domain is not a list for idm_admin"
+check_domain_as_admin() {
+  local JAR="$WORK/admin-cookies.txt" TOKEN=
+  login admin
+  api GET /v1/domain | jq -e 'type == "array" and length == 1
+    and .[0].attrs.name[0] == "domain_local"
+    and .[0].attrs.domain_name[0] == "localhost"' >/dev/null \
+    || die "/v1/domain is not a list with the one domain entry"
+}
+log "shape of GET /v1/domain for domain_admins…"
+check_domain_as_admin
+log "domain response shape verified."
 
 # --- 6. OAuth2 client + discovery (the Shenasa SSO prerequisites) -----------------
 CLIENT=it_shenasa_client
@@ -245,4 +372,4 @@ printf '%s' "$DOC" | jq -e '.authorization_endpoint | test("^https://[^/]+/ui/oa
   || die "authorization_endpoint is not the /ui/oauth2 entry point at the origin root"
 
 log "cleanup handled by trap."
-printf '\n[integration] PASS — person/group/membership/RBAC created and verified; public + basic OAuth2 and SSO endpoints OK.\n'
+printf '\n[integration] PASS on %s — person/group/membership/RBAC, service accounts, POSIX, SSH keys and domain shape verified; public + basic OAuth2 and SSO endpoints OK.\n' "$IMAGE"

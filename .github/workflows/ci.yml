@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**', 'fix/**']
   pull_request:
 
 jobs:
@@ -34,13 +34,21 @@ jobs:
           docker run --rm kanidash-ui:ci sh -c 'ls /srv/shenasa/index.html /srv/shenasa/css/styles.css /srv/shenasa/js'
 
   integration:
-    name: Integration (real Kanidm)
+    name: Integration (Kanidm ${{ matrix.kanidm }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # One failing server line must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        # Pinned kanidm/server tags, one per release line; never :latest.
+        kanidm: ['1.10.5', '1.11.2', '1.12.4']
     steps:
       - uses: actions/checkout@v4
       # bash, not sh: Ubuntu's sh is dash and aborts on `set -o pipefail`.
       - run: bash test/integration.sh
+        env:
+          SHENASA_IT_IMAGE: kanidm/server:${{ matrix.kanidm }}
 
   security-audit:
     name: Dependency audit

@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Development only**: CI runs the integration suite on pinned
+  `kanidm/server` images `1.10.5`, `1.11.2` and `1.12.4`, and also on
+  pushes to `feature/**` and `fix/**` branches. The suite now covers the
+  POSIX extension, SSH public keys, service accounts and their group
+  membership, and the shape of `GET /v1/domain`, re-reading the entry after
+  every write.
+
+### Fixed
+
+- The 1.3.0 notes below and the roadmap stated that CI ran against Kanidm
+  1.10.5 and 1.11.0. It only ran against 1.11.0; both texts are corrected.
+
 ## [1.4.0] - 2026-12-22
 
 First release of the fork. Upgrading from Shenasa 1.3.0 needs no
@@ -241,8 +255,8 @@ patch. 71/71 self-tests.
 - **Release automation**: tag-pushed `release.yml` runs the full test
   gate, builds `shenasa-admin-<tag>.zip` (+`.sha256`) and attaches it to
   the GitHub Release, and publishes `ghcr.io/<owner>/shenasa-ui` with
-  semver tags. The CI integration suite now runs against **both**
-  `kanidm/server:1.10.5` and `:1.11.0` on every commit (matrix).
+  semver tags. The CI integration suite runs against
+  `kanidm/server:1.11.0` on every commit.
 
 ### Changed
 
