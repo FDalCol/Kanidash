@@ -132,7 +132,10 @@
     //     widening, OAuth2 introspection attrs) — role mapping unchanged.
     //   - Auth scope semantics + privilege/session + recycle constants
     //     unchanged (process_uat_to_identity, constants/mod.rs).
-    SUPPORTED_KANIDM: [[1, 10], [1, 11]],
+    //   - 1.12.4 keeps the same /v1 routes; entry_managed_by is returned as
+    //     a UUID instead of an SPN (handled by resolveManagers in pages.js).
+    //   - CI runs test/integration.sh on every line listed here.
+    SUPPORTED_KANIDM: [[1, 10], [1, 11], [1, 12]],
     serverCompat: function () {
       var v = Store.serverVersionParsed();
       if (!v) return 'unknown';
@@ -142,7 +145,7 @@
       }
       return 'unsupported';
     },
-    SUPPORTED_KANIDM_LABEL: '1.10.x / 1.11.x',
+    SUPPORTED_KANIDM_LABEL: '1.10.x / 1.11.x / 1.12.x',
 
     // ---- role mapping -------------------------------------------------
     // Map group claims (SPNs) to bare role names: "idm_admins@domain" ->

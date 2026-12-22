@@ -13,7 +13,7 @@ set -euo pipefail
 
 NAME=${SHENASA_IT_CONTAINER:-shenasa-it-kanidm}
 PORT=${SHENASA_IT_PORT:-18443}
-IMAGE=${SHENASA_IT_IMAGE:-kanidm/server:1.11.0}   # pinned — never the drifting :latest dev channel
+IMAGE=${SHENASA_IT_IMAGE:-kanidm/server:1.12.4}   # pinned — never the drifting :latest dev channel
 ORIGIN="https://localhost:$PORT"
 WORK=$(mktemp -d)
 

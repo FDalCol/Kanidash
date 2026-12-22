@@ -187,20 +187,27 @@ of v1.10.5): `thread_count`, `db_fs_type`, `trust_x_forward_for`,
 Do NOT touch `db_arc_size` (internal cache sizing, upstream warns against
 changing it).
 
-## Running Kanidm 1.11 (default pin) — and staying on 1.10
+## Upgrading Kanidm
 
-Kanidash is verified compatible with **both** Kanidm 1.10.x and 1.11.x (the
-two releases expose identical `/v1` route sets; their builtin ACP and auth
-constants match — evidence in the README compatibility table). The deploy
-layer pins `kanidm/server:1.11.0` by default; to stay on the battle-tested
-1.10 line, pin `kanidm/server:1.10.5` instead (Docker Hub tags have no `v`
-prefix). Kanidm upgrades are **one-way**: the first boot of a newer version
-migrates the database and **downgrades are not supported upstream**.
+Kanidash supports Kanidm 1.10.x, 1.11.x and 1.12.x (see the README
+compatibility table). The deploy layer pins `kanidm/server:1.12.4`; to stay on
+an earlier line, pin `1.11.2` or `1.10.5` instead (Docker Hub tags have no
+`v` prefix).
 
-Upgrading an existing 1.10 deployment to 1.11:
+Two rules come from Kanidm itself:
 
-1. Read the [1.11.0 release notes](https://github.com/kanidm/kanidm/releases/tag/v1.11.0)
-   and the upstream upgrade documentation.
+- **No way back.** The first boot of a newer version migrates the database,
+  and an older server then refuses it. A backup is the only way to return.
+- **One minor release at a time.** From 1.10, upgrade to `1.11.2` first, check
+  that it works, then upgrade to `1.12.4`. Skipping 1.11 is refused with
+  `MG0008SkipUpgradeAttempted`.
+
+For each step:
+
+1. Read the upstream release notes
+   ([1.11.0](https://github.com/kanidm/kanidm/releases/tag/v1.11.0),
+   [1.12.0](https://github.com/kanidm/kanidm/releases/tag/v1.12.0)) and the
+   upgrade documentation.
 2. **Back up the database volume** — at minimum stop the stack and copy
    the volume first. All compose commands run from `deploy/` (the compose
    file lives there, not in the project root), and the data volume is
@@ -210,16 +217,15 @@ Upgrading an existing 1.10 deployment to 1.11:
    ```sh
    cd deploy && docker compose stop kanidm
    docker run --rm -v deploy_kanidm_data:/data -v "$HOME":/backup alpine \
-     tar czf /backup/kanidm-data-pre-1.11.tgz -C /data .
-   tar tzf "$HOME"/kanidm-data-pre-1.11.tgz | head   # must list kanidm.db…
-   cd deploy && docker compose start kanidm
+     tar czf /backup/kanidm-data-before-upgrade.tgz -C /data .
+   tar tzf "$HOME"/kanidm-data-before-upgrade.tgz | head   # must list kanidm.db…
    ```
 
    ⚠️ Point `-v` at the volume that actually exists: Docker silently
    **creates an empty volume** for a misspelled name and you would back up
    nothing (a ~100-byte tar is an empty archive — always `tar tzf` it).
-3. Edit `deploy/docker-compose.yml`: `kanidm/server:1.10.5` →
-   `kanidm/server:1.11.0` (Docker Hub tags have no `v` prefix).
+   Use a different file name for each step.
+3. Set the new tag in `deploy/docker-compose.yml`.
 4. From `deploy/`: `docker compose pull kanidm && docker compose up -d`
    and watch `docker compose logs -f kanidm` until the migration
    completes.
@@ -227,15 +233,16 @@ Upgrading an existing 1.10 deployment to 1.11:
    a green *supported* badge (read from the `X-KANIDM-VERSION` header), or
    `curl -sI https://<your-domain>/ | grep -i x-kanidm-version`.
 
-Kanidash needs **no config change** for 1.11 — the UI talks to the same
-endpoints and detects the version automatically.
+Kanidash needs **no config change**: it talks to the same endpoints and
+detects the version automatically.
 
 ⚠️ **Re-running `setup.sh` after re-unzipping a release zip** resets
 `deploy/docker-compose.yml` to the zip's default pin. If your server has
 already been upgraded beyond that tag, `setup.sh` **aborts** with a clear
 `refusing to DOWNGRADE` error instead of crash-looping Kanidm against a
 newer database (`MG0010DowngradeNotAllowed`). Fix: re-pin the compose file
-to the tag your deployment last ran, then re-run. The same guard also
+to the tag your deployment last ran, then re-run. It also aborts when the
+zip's pin would skip a Kanidm minor release. The same guard
 diagnoses the situation from the container logs if the readiness wait
 times out.
 

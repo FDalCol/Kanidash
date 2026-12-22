@@ -494,7 +494,7 @@ async function main() {
     assert(!w.Store.canWriteNow(), 'no window, no writes');
   });
 
-  await test('store: server version detection + Kanidm compatibility matrix (1.10 & 1.11)', () => {
+  await test('store: server version detection + Kanidm compatibility matrix (1.10, 1.11, 1.12)', () => {
     const w = loadModules({});
     assertEq(w.Store.serverCompat(), 'unknown', 'no header captured yet -> unknown (never an error)');
     // Supported range — both verified source trees (see README):
@@ -504,8 +504,10 @@ async function main() {
     assertEq(w.Store.serverCompat(), 'supported', '1.11.x supported');
     const p = w.Store.serverVersionParsed();
     assertEq(p.major, 1, 'parsed major'); assertEq(p.minor, 11, 'parsed minor'); assertEq(p.patch, 0, 'parsed patch');
+    w.Store.setServerVersion('1.12.4');
+    assertEq(w.Store.serverCompat(), 'supported', '1.12.x supported');
     // Outside the verified range -> unsupported (honest, not a crash):
-    for (const bad of ['1.9.4', '1.12.0', '1.12.0-dev', '2.0.0', '0.9.9']) {
+    for (const bad of ['1.9.4', '1.13.0', '1.13.0-dev', '2.0.0', '0.9.9']) {
       w.Store.setServerVersion(bad);
       assertEq(w.Store.serverCompat(), 'unsupported', bad + ' -> unsupported');
     }
@@ -1373,6 +1375,7 @@ async function main() {
     assertIncludes(setupSh, 'refusing to DOWNGRADE Kanidm', 'setup.sh aborts on an older image pin');
     assertIncludes(setupSh, 'MG0010DowngradeNotAllowed', 'setup.sh diagnoses the downgrade crash loop');
     assertIncludes(setupSh, 'upgrade-policy', 'setup.sh references the upstream upgrade policy');
+    assertIncludes(setupSh, 'refusing to SKIP a Kanidm release', 'setup.sh aborts when a minor release would be skipped');
     // The SPA uses relative asset paths, so every single-origin config must
     // redirect the exact path /admin to /admin/ — otherwise the login page
     // renders blank (assets resolve to /js/... and 404 on the Kanidm proxy).
@@ -1463,6 +1466,23 @@ async function main() {
     assertIncludes(it, '_scopemap/', 'integration.sh grants scopes via the dedicated endpoint');
     assertIncludes(it, '/oauth2/_basic', 'integration.sh creates a basic (confidential) client');
     assertIncludes(it, '_basic_secret', 'integration.sh reads the generated basic secret');
+  });
+
+  await test('release: draft only, minimal permissions, and a zip that leaves js/config.js alone', () => {
+    const rel = readFile('.github/workflows/release.yml');
+    assertIncludes(rel, "tags: ['v*']", 'runs on version tags');
+    assert(!/branches:|pull_request|workflow_dispatch/.test(rel), 'and on nothing else');
+    assertIncludes(rel, 'gh release create "$GITHUB_REF_NAME" --draft', 'the release is a draft');
+    assert(/^permissions: \{\}$/m.test(rel), 'no permission by default');
+    assertEq((rel.match(/: write$/gm) || []).length, 2, 'two write permissions: packages (image) and contents (draft)');
+    assertIncludes(rel, 'uses: ./.github/workflows/ci.yml', 'a tag runs the same checks as CI');
+    assertIncludes(rel, 'ghcr.io/fdalcol/kanidash-ui', 'image name');
+    assert(!/:latest/.test(rel), 'no drifting :latest image tag');
+    const build = readFile('scripts/build-release.sh');
+    assertIncludes(build, '--force-remove js/config.js', 'js/config.js is left out of the zip');
+    for (const f of ['deploy/setup.sh', 'deploy/Dockerfile.ui']) {
+      assertIncludes(readFile(f), 'js/config.example.js', f + ' works from the zip too');
+    }
   });
 
   await test('privacy: no private deployment identifiers in shipped sources', () => {

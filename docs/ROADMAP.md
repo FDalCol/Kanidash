@@ -50,7 +50,7 @@ Domain settings fixes. Details in the CHANGELOG.
 ## Next — patches after v1.4.0
 
 - Field feedback from the first v1.4.0 deployments; a11y/wording polish.
-- Track upstream 1.10.x/1.11.x patch releases; re-verify the matrix on
+- Track upstream 1.10.x/1.11.x/1.12.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
 
 ## Planned — host enrolment script generator
@@ -95,9 +95,9 @@ for organisations running dozens of SSO apps.
 - **CI server matrix**: run `test/integration.sh` against every supported
   Kanidm line so the support is enforced on every commit (landed after
   v1.4.0, see v1.3 below).
-- **Release automation**: GitHub Action that builds and attaches
-  `shenasa-admin-<tag>.zip` + `.sha256` to every release; publish the UI
-  container to GHCR with semver tags.
+- **Release automation**: GitHub Action that builds the release zip and its
+  `.sha256`, and publishes the UI container to GHCR with semver tags (landed
+  in Kanidash, see v1.3 below).
 
 ## v1.2 — "Operations at scale"
 
@@ -155,9 +155,10 @@ v1.3.0.
   to v1.4.0 the integration suite ran only against `kanidm/server:1.11.0`.
   Since then CI runs it on the pinned images `1.10.5`, `1.11.2` and
   `1.12.4`.
-- **Release automation** ✅ — `release.yml` attaches
-  `shenasa-admin-<tag>.zip` + `.sha256` to every tag release and publishes
-  the UI image to GHCR with semver tags (from the v1.1 leftovers).
+- **Release automation** — not part of v1.3.0, although this page said so:
+  the repository had no `release.yml`. Kanidash adds it: a `v*` tag runs all
+  the checks, publishes `ghcr.io/fdalcol/kanidash-ui` and prepares a draft
+  release with `kanidash-<tag>.zip` + `.sha256`.
 
 ## v2.0 — "Next platform" (long-term, upstream-gated)
 
