@@ -215,8 +215,9 @@ paths:
         person_id_unix_post (server/core/src/https/v1.rs:2011). Always adds
         the posixaccount class; gidnumber and shell are changed only when
         present. Without gidnumber on first enable the server derives one
-        from the UUID. There is no dedicated route that removes the
-        extension.
+        from the UUID. Leaving shell out keeps it; to clear it, DELETE
+        /v1/person/{id}/_attr/loginshell (not used by the UI yet).
+        There is no dedicated route that removes the extension.
         Requires idm_unix_admins (idm_acp_account_unix_extend).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/entryId" }]

@@ -140,7 +140,7 @@ add-to-group also needs group-member rights.
   undone** from Kanidash: Kanidm has no dedicated command or endpoint to
   remove the extension, so there is no Disable button and the dialog warns you first. **Edit
   POSIX** sends only the fields you changed. An empty field keeps the
-  current value, because Kanidm has no API to clear it. Accepted GIDs:
+  current value: clearing the login shell is planned for 1.5.0. Accepted GIDs:
   1000–60000, 60578–61183, 65520–65533, 65536–2147483647. The shell must
   be an absolute, lowercase path (the server lowercases it).
 - **SSH public keys** (`idm_unix_admins`) — the keys stored on the

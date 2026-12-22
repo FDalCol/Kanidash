@@ -23,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **POSIX warning**: the dialog and the documentation said that Kanidm has no
   API to remove the POSIX extension. What it lacks is a dedicated command or
   endpoint; the texts now say so, the 1.4.0 notes below included.
+- **Login shell help**: it said that Kanidm has no API to clear the shell. The
+  API exists (`DELETE /v1/person/{id}/_attr/loginshell`, tested on 1.10.5,
+  1.11.2 and 1.12.4); Kanidash does not use it yet.
 
 ## [1.4.0] - 2026-12-22
 

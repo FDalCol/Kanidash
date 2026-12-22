@@ -308,7 +308,7 @@
     'unix.enable.warn': 'This cannot be undone from Kanidash: Kanidm has no dedicated command or endpoint to remove the POSIX extension. The entry keeps the POSIX class and a GID number.',
     'unix.gid.help.enable': 'Optional. Leave empty and the server derives a GID from the entry UUID.',
     'unix.gid.help.edit': 'Leave unchanged to keep the current GID.',
-    'unix.shell.help': 'Optional absolute path, e.g. /bin/bash. Empty keeps the current value (Kanidm has no API to clear it).',
+    'unix.shell.help': 'Optional absolute path, e.g. /bin/bash. Empty keeps the current value: Kanidash cannot clear it yet.',
     'unix.nochange': 'Nothing to change.',
     'ssh.title': 'SSH public keys',
     'ssh.none': 'No SSH public keys.',
