@@ -125,6 +125,14 @@
         /^(\d+)\.(\d+)\.(\d+)/.exec(Store.serverVersion);
       return m ? { major: +m[1], minor: +m[2], patch: +m[3] } : null;
     },
+    // true / false, or null while the server version is unknown.
+    serverOlderThan: function (major, minor, patch) {
+      var v = Store.serverVersionParsed();
+      if (!v) return null;
+      if (v.major !== major) return v.major < major;
+      if (v.minor !== minor) return v.minor < minor;
+      return v.patch < patch;
+    },
     // Compatibility contract (evidence in README "Compatibility"):
     //   - /v1 route sets of 1.10.5 and 1.11.0 are IDENTICAL (verified diff
     //     of server/core/src/https/v1.rs).

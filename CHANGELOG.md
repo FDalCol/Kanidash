@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Post-quantum SSH keys**: the Add SSH key dialog accepts
+  `ssh-mldsa44-ed25519`, which Kanidm supports from v1.12.4 (sshkeys 0.4.0,
+  `src/keytype.rs:188`). Older servers, up to v1.12.3, answer 400: the dialog
+  stays open and explains which version is needed. The matching
+  `ssh-mldsa44-ed25519-cert` certificates are refused like the other
+  certificate types.
+
 ## [1.4.0] - 2026-12-22
 
 First release of the fork. Upgrading from Shenasa 1.3.0 needs no

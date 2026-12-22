@@ -504,6 +504,7 @@ async function main() {
     assertEq(w.Store.serverCompat(), 'supported', '1.11.x supported');
     const p = w.Store.serverVersionParsed();
     assertEq(p.major, 1, 'parsed major'); assertEq(p.minor, 11, 'parsed minor'); assertEq(p.patch, 0, 'parsed patch');
+    assertEq([w.Store.serverOlderThan(1, 12, 4), w.Store.serverOlderThan(1, 11, 0), w.Store.serverOlderThan(1, 10, 9), w.Store.serverOlderThan(1, 11, 1)].join(), 'true,false,false,true', 'version comparison');
     // Outside the verified range -> unsupported (honest, not a crash):
     for (const bad of ['1.9.4', '1.12.0', '1.12.0-dev', '2.0.0', '0.9.9']) {
       w.Store.setServerVersion(bad);
@@ -1137,8 +1138,13 @@ async function main() {
       'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5 yubikey',
       'sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNh',
       'ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjE=',
-      'ssh-dss AAAAB3NzaC1kc3MAAACB old-host'
-    ]) assert(V.sshPublicKey(ok).ok, 'public key accepted (sshkeys 0.3.4 KeyType::from_name): ' + ok.slice(0, 24));
+      'ssh-dss AAAAB3NzaC1kc3MAAACB old-host',
+      'ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTk= pq@laptop'
+    ]) assert(V.sshPublicKey(ok).ok, 'public key accepted (sshkeys 0.4.0 KeyType::from_name): ' + ok.slice(0, 24));
+    for (const pqCert of ['ssh-mldsa44-ed25519-cert AAAA x', 'ssh-mldsa44-ed25519-cert-v01@openssh.com AAAA x']) {
+      assertEq(V.sshPublicKey(pqCert).message, env.t('validation.ssh.key.cert'), 'post-quantum certificate refused');
+    }
+    assert(!V.sshPublicKey('ssh-mldsa65-ed25519 AAAA').ok, 'other ML-DSA variants are unknown to the server');
     // Certificates resolve in from_name but are parsed with the plain-key
     // layout by PublicKey::from_string — refused with their own message.
     const cert = V.sshPublicKey('ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQ= host-cert');
@@ -2484,6 +2490,60 @@ async function main() {
       assertEq(JSON.stringify(removed), JSON.stringify([['frank', 'laptop']]), 'DELETE addressed by tag');
       assert(gets > before + 1, 'entry reloaded after remove');
       dom.window.close();
+    });
+
+    await test('SSH keys: ssh-mldsa44-ed25519 refused by an older server is explained in the dialog', async () => {
+      const PQ_KEY = 'ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTk= pq@laptop';
+      // Tries to add a key on a page; the server answers with `status` (0 = ok).
+      const attempt = async (kind, version, key, status) => {
+        const dom = makeDom(['idm_service_account_admins', 'idm_unix_admins']);
+        const w = dom.window;
+        const sent = [];
+        const add = async (n, tag, k) => {
+          sent.push(k);
+          if (status) throw new w.Api.ApiError(status, 'Bad Request', String(status));
+          return null;
+        };
+        w.Api.getPerson = async () => posixPerson();
+        w.Api.getServiceAccount = async () => svcEntry();
+        if (kind === 'svc') w.Api.addServiceAccountSshPublicKey = add; else w.Api.addSshPublicKey = add;
+        w.location.hash = kind === 'svc' ? '#/svcaccounts/svc-ci' : '#/users/frank';
+        w.App.route();
+        await sleep(40);
+        w.Store.serverVersion = version;
+        w.document.querySelector('[data-ssh-add]').click();
+        const m = modalEl(w);
+        m.querySelector('[name=tag]').value = 'pq';
+        m.querySelector('[name=key]').value = key;
+        m.querySelector('[data-submit]').click();
+        await sleep(30);
+        const error = m.querySelector('.error-text');
+        const toasts = w.document.querySelector('.toast-root');
+        const out = { sent, open: !!w.document.querySelector('[data-ssh-form]'), field: error ? error.textContent : '', toast: toasts ? toasts.textContent : '' };
+        dom.window.close();
+        return out;
+      };
+      for (const kind of ['person', 'svc']) {
+        const old = await attempt(kind, '1.12.3', PQ_KEY, 400);
+        assertEq(old.sent.length, 1, kind + ': the server decides, the key is sent');
+        assert(old.open, kind + ': dialog stays open');
+        assertIncludes(old.field, 'Kanidm 1.12.3', kind + ': names the running version');
+        assertIncludes(old.field, '1.12.4 or later', kind + ': names the version needed');
+        assertEq(old.toast, '', kind + ': no generic error on top');
+      }
+      const unknown = await attempt('person', null, PQ_KEY, 400);
+      assertIncludes(unknown.field, 'version of this server is unknown', 'unknown version: no false claim');
+      // Same status, other cause: the version must not be blamed.
+      const damaged = await attempt('person', '1.12.4', PQ_KEY, 400);
+      assertEq(damaged.field, '', '1.12.4 knows the type: not a version problem');
+      assertIncludes(damaged.toast, 'rejected the request as invalid', 'generic 400 kept');
+      const ed = await attempt('person', '1.11.2', ED_KEY, 400);
+      assertEq(ed.field, '', 'other key types keep the generic error');
+      const denied = await attempt('person', '1.11.2', PQ_KEY, 403);
+      assertEq(denied.field, '', '403 is about rights, not about the key type');
+      const fine = await attempt('person', '1.12.4', PQ_KEY, 0);
+      assert(!fine.open, 'accepted: dialog closed');
+      assertEq(fine.sent[0], PQ_KEY, 'key sent unchanged');
     });
 
     await test('user detail: POSIX/SSH without idm_unix_admins — hidden when absent, read-only when returned', async () => {
