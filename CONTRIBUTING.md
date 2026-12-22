@@ -22,6 +22,8 @@ by mirzamohamadi. Issues and pull requests for the fork go to
 
 ## Development workflow
 
+Use Node.js 20.19+, 22.12+ or 24+ (required by jsdom).
+
 ```sh
 npm install        # dev-only (jsdom)
 npm run check      # syntax lint + jsdom smoke tests — must pass

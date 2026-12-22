@@ -190,6 +190,9 @@ Verified against the Kanidm 1.10 builtin access-control profiles
 
 ## Quick start (development)
 
+The tests need Node.js 20.19+, 22.12+ or 24+ (required by jsdom, the only
+dev dependency). The UI itself needs no Node.js at all.
+
 ```sh
 npm install        # dev-only: jsdom for tests
 npm run check      # syntax lint + smoke tests

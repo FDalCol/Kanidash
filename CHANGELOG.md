@@ -89,6 +89,11 @@ keys and container names are the same.
   keeps the top 8 by direct members, links each bar to its group and has an
   empty state. Name and count are readable HTML text above full-width bars.
 
+- **Development only**: jsdom 25 → 28, which clears the high-severity
+  `ws` and `parse5` advisories reported by `npm audit`. Running the tests
+  now needs Node.js 20.19+, 22.12+ or 24+. The UI still ships with zero
+  dependencies.
+
 ### Fixed
 
 - **Domain settings and dashboard domain card**: `GET /v1/domain` answers a
