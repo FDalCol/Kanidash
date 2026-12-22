@@ -907,6 +907,39 @@ async function main() {
     assertEq(calls[6].body, undefined, 'ssh DELETE has no body');
   });
 
+  await test('API client: service-account POSIX + SSH key wiring (same handlers as persons)', async () => {
+    // v1.rs (identical 1.10.5/1.11.0): service_account_id_unix_post :2037
+    // (handle_idmaccountunixextend, AccountUnixExtend),
+    // service_account_id_ssh_pubkeys_post :1689 (bare [tag, key]),
+    // service_account_id_ssh_pubkeys_tag_delete :1829.
+    const calls = [];
+    const w = loadModules({
+      fetch: async (url, init) => {
+        calls.push({ url, method: init.method, body: init.body });
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => 'null' };
+      }
+    });
+    w.Store.user = { token: 'x' };
+    w.SHENASA_CONFIG.apiUrl = 'https://idm.example.test/v1';
+    await w.Api.extendServiceAccountUnix('svc ci', {});
+    await w.Api.extendServiceAccountUnix('svc-ci', { gidnumber: 70100, shell: '/bin/sh' });
+    await w.Api.extendServiceAccountUnix('svc-ci', { shell: '/usr/bin/nologin', bogus: 1 });
+    await w.Api.addServiceAccountSshPublicKey('svc-ci', 'deploy', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISvc ci@deploy');
+    await w.Api.deleteServiceAccountSshPublicKey('svc-ci', 'old key/1');
+    assertEq(calls[0].url, 'https://idm.example.test/v1/service_account/svc%20ci/_unix', 'svc _unix URL encoded');
+    assertEq(calls[0].method, 'POST', 'svc _unix method');
+    assertEq(calls[0].body, '{}', 'svc enable without gid/shell');
+    assertEq(calls[1].body, '{"gidnumber":70100,"shell":"/bin/sh"}', 'svc AccountUnixExtend body');
+    assertEq(calls[2].body, '{"shell":"/usr/bin/nologin"}', 'unknown fields never sent (deny_unknown_fields)');
+    assertEq(calls[3].url, 'https://idm.example.test/v1/service_account/svc-ci/_ssh_pubkeys', 'svc ssh POST URL');
+    assertEq(calls[3].method, 'POST', 'svc ssh POST method');
+    assertEq(calls[3].body, '["deploy","ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISvc ci@deploy"]', 'svc bare [tag, key] tuple');
+    assertEq(calls[4].url, 'https://idm.example.test/v1/service_account/svc-ci/_ssh_pubkeys/old%20key%2F1', 'svc DELETE tag encoded');
+    assertEq(calls[4].method, 'DELETE', 'svc ssh DELETE method');
+    assertEq(calls[4].body, undefined, 'svc ssh DELETE has no body');
+    assert(!calls.some((c) => c.method === 'GET'), 'the tag-less GET _ssh_pubkeys is never called');
+  });
+
   await test('API client: ssh_publickey "tag: key" parsing + class helper', () => {
     // to_proto_string_clone_iter (valueset/ssh.rs:164) = format!("{tag}: {pk}").
     const p = env.Api.parseSshKeyValue('laptop: ssh-ed25519 AAAAC3Nz bob@laptop');
@@ -1311,7 +1344,9 @@ async function main() {
       'groups membership CSV import', 'reports page', 'reports pure helpers',
       'perf 5k directory', 'a11y shell landmarks', 'locale packs',
       'user detail POSIX card', 'user detail SSH keys card', 'user detail POSIX/SSH read-only',
-      'group detail POSIX row']) skip(n, 'jsdom missing');
+      'group detail POSIX row', 'service account POSIX/SSH cards', 'service account POSIX/SSH read-only',
+      'group detail service-account members', 'group detail service-account listing denied',
+      'dashboard service-account + POSIX cards', 'dashboard service-account list denied']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1543,7 +1578,8 @@ async function main() {
       w.App.route();
       await sleep(20);
       const view = w.document.getElementById('view');
-      assertEq(view.querySelectorAll('.stat-card').length, 5, 'five stat cards (4 stats + domain card from GET /v1/domain)');
+      assertEq(view.querySelectorAll('.stat-card').length, 7,
+        'seven stat cards (4 stats + service accounts + POSIX accounts + domain card from GET /v1/domain)');
       assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bars + ring charts');
       assertIncludes(view.innerHTML, 'Your roles', 'roles card');
       assertIncludes(view.innerHTML, 'idm_admins', 'role chip');
@@ -1919,6 +1955,67 @@ async function main() {
       dom.window.close();
     });
 
+    // Reads the dashboard stat cards as { label: value }.
+    function dashStats(w) {
+      const out = {};
+      w.document.querySelectorAll('#view .stat-card').forEach((c) => {
+        out[c.querySelector('.stat-label').textContent] = c.querySelector('.stat-value').textContent;
+      });
+      return out;
+    }
+    function posixDashFixtures(w) {
+      const people = [
+        { attrs: { name: ['p1'], class: ['account', 'person', 'PosixAccount'] } },
+        { attrs: { name: ['p2'], class: ['account', 'person', 'posixaccount'], gidnumber: ['20001'] } },
+        { attrs: { name: ['p3'], class: ['account', 'person'] } }
+      ];
+      w.Api.stats = async () => ({
+        totalUsers: people.length, totalGroups: 2, activeUsers: 3, passkeyOnlyUsers: 0,
+        people: people, groups: []
+      });
+    }
+
+    await test('dashboard: service-account and POSIX stat cards from the service-account list', async () => {
+      const dom = makeDom(['idm_admins']);
+      const w = dom.window;
+      posixDashFixtures(w);
+      w.Api.listServiceAccounts = async () => [
+        { attrs: { name: ['svc-a'], class: ['account', 'service_account', 'posixaccount'] } },
+        { attrs: { name: ['svc-b'], class: ['account', 'service_account'] } },
+        { attrs: { name: ['svc-c'], class: ['account', 'service_account'] } }
+      ];
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      await sleep(30);
+      const s = dashStats(w);
+      assertEq(s['Service accounts'], '3', 'service-account total = list length');
+      assertEq(s['POSIX accounts'], '3', '2 POSIX persons + 1 POSIX service account');
+      const labels = Array.from(w.document.querySelectorAll('#view .stat-label')).map((n) => n.textContent);
+      assertEq(labels.indexOf('Service accounts'), labels.indexOf('Total groups') + 1,
+        'service-account card right after "Total groups"');
+      dom.window.close();
+    });
+
+    await test('dashboard: service-account list denied (403) — card hidden, POSIX counts persons only, no error', async () => {
+      const dom = makeDom(['idm_people_admins']);
+      const w = dom.window;
+      posixDashFixtures(w);
+      w.Api.listServiceAccounts = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      await sleep(30);
+      const view = w.document.getElementById('view');
+      const s = dashStats(w);
+      assert(!('Service accounts' in s), 'no service-account card');
+      assertEq(s['POSIX accounts'], '2', 'POSIX count falls back to persons only');
+      assertEq(s['Total users'], '3', 'the rest of the dashboard still loads');
+      assert(view.querySelectorAll('.chart svg').length >= 3, 'charts still render');
+      assert(!view.querySelector('.empty-state'), 'no page-level error state (loadError)');
+      const toasts = w.document.querySelector('.toast-root');
+      assert(!toasts || toasts.children.length === 0, 'no error toast');
+      dom.window.close();
+    });
+
     await test('settings: domain editor gated to domain_admins, verified PUT bodies', async () => {
       // idm_acp_domain_admin receiver = UUID_DOMAIN_ADMINS (dl14/dl15) —
       // idm_admins is NOT nested into it (its members are system_admins).
@@ -2177,6 +2274,165 @@ async function main() {
       view = w.document.getElementById('view');
       assertIncludes(view.querySelector('[data-unix-status]').textContent, '70000', 'returned gid shown read-only');
       assert(!view.querySelector('[data-unix-edit]'), 'no enable/edit without the role');
+      dom.window.close();
+    });
+
+    function svcEntry(extra) {
+      return { attrs: Object.assign({ name: ['svc-ci'], displayname: ['CI Deployer'], uuid: ['u-svc'], entry_managed_by: ['svc-managers'], class: ['object', 'account', 'service_account'] }, extra || {}) };
+    }
+
+    await test('service account detail: POSIX + SSH cards for idm_unix_admins — enable, edit, add, remove, reload', async () => {
+      const dom = makeDom(['idm_service_account_admins', 'idm_unix_admins']);
+      const w = dom.window;
+      const unixCalls = [];
+      const added = [];
+      const removed = [];
+      let entry = svcEntry({ ssh_publickey: ['deploy: ' + ED_KEY] });
+      let gets = 0;
+      w.Api.getServiceAccount = async () => { gets++; return entry; };
+      w.Api.extendServiceAccountUnix = async (n, d) => { unixCalls.push([n, d]); return null; };
+      w.Api.addServiceAccountSshPublicKey = async (n, tag, key) => { added.push([n, tag, key]); return null; };
+      w.Api.deleteServiceAccountSshPublicKey = async (n, tag) => { removed.push([n, tag]); return null; };
+      // Person endpoints must never be hit from this page.
+      w.Api.extendPersonUnix = async () => { throw new Error('person _unix called from svc page'); };
+      w.Api.addSshPublicKey = async () => { throw new Error('person ssh POST called from svc page'); };
+      w.Api.deleteSshPublicKey = async () => { throw new Error('person ssh DELETE called from svc page'); };
+      w.location.hash = '#/svcaccounts/svc-ci';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, 'POSIX account', 'POSIX card on the service-account page');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Not enabled', 'not enabled yet');
+      assertNotIncludes(view.innerHTML.toLowerCase(), 'disable posix', 'no disable control');
+      assertEq(view.querySelectorAll('[data-ssh-row]').length, 1, 'existing key listed');
+      // Enable: warning, empty body.
+      view.querySelector('[data-unix-edit]').click();
+      let m = modalEl(w);
+      assert(m.querySelector('[data-unix-warn]'), 'irreversibility warning');
+      assert(m.querySelector('[name=shell]'), 'service accounts have a shell field');
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(unixCalls[0]), JSON.stringify(['svc-ci', {}]), 'svc enable → empty AccountUnixExtend');
+      assert(gets >= 2, 'reloaded after enable');
+      // Edit: only the changed field.
+      entry = svcEntry({ class: ['object', 'account', 'service_account', 'posixaccount'], gidnumber: ['1879050001'], loginshell: ['/bin/sh'], ssh_publickey: ['deploy: ' + ED_KEY] });
+      await w.Pages.serviceAccountDetail(w.document.getElementById('view'), 'svc-ci');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-gid]').textContent, '1879050001', 'gid shown');
+      view.querySelector('[data-unix-edit]').click();
+      m = modalEl(w);
+      m.querySelector('[name=gidnumber]').value = '70100';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(unixCalls[1]), JSON.stringify(['svc-ci', { gidnumber: 70100 }]), 'only gid sent');
+      // Add key: duplicate blocked, valid one sent to the svc route.
+      view = w.document.getElementById('view');
+      view.querySelector('[data-ssh-add]').click();
+      m = modalEl(w);
+      m.querySelector('[name=tag]').value = 'deploy';
+      m.querySelector('[name=key]').value = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINew';
+      m.querySelector('[data-submit]').click();
+      await sleep(10);
+      assertEq(added.length, 0, 'duplicate tag not sent');
+      m.querySelector('[name=tag]').value = 'backup';
+      m.querySelector('[data-submit]').click();
+      await sleep(30);
+      assertEq(JSON.stringify(added), JSON.stringify([['svc-ci', 'backup', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINew']]), 'svc ssh POST');
+      // Remove by tag.
+      const before = gets;
+      view = w.document.getElementById('view');
+      view.querySelector('[data-ssh-remove="deploy"]').click();
+      modalEl(w).querySelector('.modal-foot .btn-danger').click();
+      await sleep(30);
+      assertEq(JSON.stringify(removed), JSON.stringify([['svc-ci', 'deploy']]), 'svc ssh DELETE by tag');
+      assert(gets > before, 'reloaded after remove');
+      dom.window.close();
+    });
+
+    await test('service account detail: POSIX/SSH without idm_unix_admins — hidden when absent, read-only when returned', async () => {
+      const dom = makeDom(['idm_service_account_admins']);
+      const w = dom.window;
+      let entry = svcEntry();
+      w.Api.getServiceAccount = async () => entry;
+      w.location.hash = '#/svcaccounts/svc-ci';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, 'CI Deployer', 'page itself renders');
+      assertNotIncludes(view.innerHTML, 'POSIX account', 'absent ≠ not enabled: no POSIX card');
+      assertNotIncludes(view.innerHTML, 'SSH public keys', 'no SSH card when nothing returned');
+      entry = svcEntry({ class: ['object', 'account', 'service_account', 'posixaccount'], ssh_publickey: ['deploy: ' + ED_KEY] });
+      await w.Pages.serviceAccountDetail(w.document.getElementById('view'), 'svc-ci');
+      view = w.document.getElementById('view');
+      assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Enabled', 'class alone → enabled');
+      assertEq(view.querySelector('[data-unix-gid]').textContent, '—', 'invisible GID shown as —');
+      assert(view.querySelector('[data-unix-readonly]') && view.querySelector('[data-ssh-readonly]'), 'read-only notes');
+      assertEq(view.querySelectorAll('[data-ssh-row]').length, 1, 'returned key listed');
+      assert(!view.querySelector('[data-unix-edit]') && !view.querySelector('[data-ssh-add]') && !view.querySelector('[data-ssh-remove]'), 'no write buttons without the role');
+      dom.window.close();
+    });
+
+    await test('group detail: service accounts in the add-member menu (non-members only), linked in the table, real POST _attr/member', async () => {
+      // member is a plain reference on groups (schema group class: systemmay
+      // Member); the memberof plugin makes any referenced entry
+      // memberof-capable; idm_acp_group_manage / idm_acp_group_entry_manager
+      // gate on the TARGET group, not on the member's class.
+      const dom = makeDom(['idm_group_admins']);
+      const w = dom.window;
+      const fake = w.Api;
+      w.eval(readFile('js/api.js'));            // fresh REAL client …
+      const realAdd = w.Api.addGroupMember;     // … keep only the method under test
+      w.Api = Object.assign({}, fake, { addGroupMember: realAdd });
+      const fetches = [];
+      w.fetch = async (url, init) => {
+        fetches.push({ url, method: init.method, body: init.body });
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => 'null' };
+      };
+      const bots = { attrs: { name: ['bots'], class: ['object', 'group'], member: ['svc-ci@idm.example.test', 'alice@idm.example.test'] } };
+      w.Api.getGroup = async () => bots;
+      w.Api.listServiceAccounts = async () => [
+        { attrs: { name: ['svc-ci'] } }, { attrs: { name: ['svc-backup'] } }, { attrs: { name: ['svc-mon'] } }
+      ];
+      w.location.hash = '#/groups/bots';
+      w.App.route();
+      await sleep(40);
+      const view = w.document.getElementById('view');
+      const og = view.querySelector('[data-svc-optgroup]');
+      assert(og, 'Service accounts optgroup rendered');
+      assertEq(og.getAttribute('label'), 'Service accounts', 'optgroup label from i18n');
+      const opts = [...og.querySelectorAll('option')].map((o) => o.value);
+      assertEq(JSON.stringify(opts), JSON.stringify(['svc-backup', 'svc-mon']), 'only non-member service accounts offered');
+      assert(view.querySelector('a[href="#/svcaccounts/svc-ci"]'), 'service-account member links to its page');
+      assert(view.querySelector('a[href="#/users/alice"]'), 'person member link unchanged');
+      view.querySelector('[data-add-member-select]').value = 'svc-mon';
+      view.querySelector('[data-add-member]').click();
+      await sleep(30);
+      const post = fetches.find((f) => f.method === 'POST');
+      assert(post, 'a POST was sent');
+      assertEq(post.url, 'https://idm.example.test/v1/group/bots/_attr/member', 'POST /v1/group/{id}/_attr/member');
+      assertEq(post.body, '["svc-mon"]', 'service-account name as the member value');
+      dom.window.close();
+    });
+
+    await test('group detail: service-account listing denied or no member rights → no optgroup, page intact', async () => {
+      let dom = makeDom(['idm_group_admins']);
+      let w = dom.window;
+      w.Api.listServiceAccounts = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      w.location.hash = '#/groups/staff';
+      w.App.route();
+      await sleep(40);
+      let view = w.document.getElementById('view');
+      assertIncludes(view.innerHTML, 'Group: staff', 'page renders despite the 403');
+      assert(!view.querySelector('[data-svc-optgroup]'), 'no service-account optgroup when listing is denied');
+      assert(view.querySelector('[data-add-member-select]'), 'people/groups still addable');
+      dom.window.close();
+      dom = makeDom(['idm_people_admins']);
+      w = dom.window;
+      w.location.hash = '#/groups/staff';
+      w.App.route();
+      await sleep(40);
+      view = w.document.getElementById('view');
+      assert(!view.querySelector('[data-add-member-select]'), 'no add-member menu without canEditMembers');
       dom.window.close();
     });
 

@@ -32,6 +32,15 @@
 
   function enc(s) { return encodeURIComponent(s); }
 
+  // AccountUnixExtend / GroupUnixExtend body: only the fields present
+  // (AccountUnixExtend has deny_unknown_fields; GroupUnixExtend has no shell).
+  function unixBody(data, withShell) {
+    var body = {};
+    if (data && data.gidnumber != null) body.gidnumber = data.gidnumber;
+    if (withShell && data && data.shell != null) body.shell = data.shell;
+    return body;
+  }
+
   function getConfig() { return global.ShenaConfig; }
 
   // In-flight de-duplication for idempotent GETs: rapid navigation (or two
@@ -471,15 +480,10 @@
     // enable it derives one from the UUID. There is NO route that removes
     // the extension again.
     extendPersonUnix: function (name, data) {
-      var body = {};
-      if (data && data.gidnumber != null) body.gidnumber = data.gidnumber;
-      if (data && data.shell != null) body.shell = data.shell;
-      return Api._request('POST', '/person/' + enc(name) + '/_unix', body);
+      return Api._request('POST', '/person/' + enc(name) + '/_unix', unixBody(data, true));
     },
     extendGroupUnix: function (name, data) {
-      var body = {};
-      if (data && data.gidnumber != null) body.gidnumber = data.gidnumber;
-      return Api._request('POST', '/group/' + enc(name) + '/_unix', body);
+      return Api._request('POST', '/group/' + enc(name) + '/_unix', unixBody(data, false));
     },
     // POST body is a BARE JSON tuple ["tag", "key"] (Json<(String, String)>).
     // The server silently ignores a tag that already exists
@@ -489,6 +493,24 @@
     },
     deleteSshPublicKey: function (name, tag) {
       return Api._request('DELETE', '/person/' + enc(name) + '/_ssh_pubkeys/' + enc(tag));
+    },
+    // Service accounts: same handlers and bodies as persons
+    // (server/core/src/https/v1.rs, identical in v1.10.5/v1.11.0):
+    // service_account_id_unix_post (:2037) → handle_idmaccountunixextend
+    // with AccountUnixExtend; service_account_id_ssh_pubkeys_post (:1689)
+    // → handle_sshkeycreate with the bare [tag, key] tuple;
+    // service_account_id_ssh_pubkeys_tag_delete (:1829) →
+    // handle_removeattributevalues. The tag-less GET on
+    // .../_ssh_pubkeys (:1635, handle_internalsshkeyread →
+    // as_sshpubkey_string_iter) is NOT used — keys come from the entry.
+    extendServiceAccountUnix: function (id, data) {
+      return Api._request('POST', '/service_account/' + enc(id) + '/_unix', unixBody(data, true));
+    },
+    addServiceAccountSshPublicKey: function (id, tag, key) {
+      return Api._request('POST', '/service_account/' + enc(id) + '/_ssh_pubkeys', [tag, key]);
+    },
+    deleteServiceAccountSshPublicKey: function (id, tag) {
+      return Api._request('DELETE', '/service_account/' + enc(id) + '/_ssh_pubkeys/' + enc(tag));
     },
     // Keys are read from the person entry itself: each ssh_publickey value
     // is "tag: key" (to_proto_string_clone_iter,
