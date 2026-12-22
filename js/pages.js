@@ -118,7 +118,7 @@
           { label: t('status.expired'), value: expired, color: '#b06060' },
           { label: t('status.notYetValid'), value: pending, color: '#c28547' }
         ], { label: t('dash.statusChart') })) +
-        card(t('dash.groupChart'), global.Ui.svgBars(analytics.membersPerGroup.slice(0, 8), { label: t('dash.groupChart') })) +
+        card(t('dash.groupChart'), groupBars(analytics.membersPerGroup)) +
         card(t('dash.passkeyChart'), global.Ui.svgRing(analytics.passkeyAdoption, {
           label: t('dash.passkeyChart'),
           caption: analytics.passkeyUsers + ' / ' + analytics.totalUsers + ' users'
@@ -144,6 +144,16 @@
       loadError(root, err, 'dashboard');
     }
   };
+
+  // Top 8 non-builtin groups by direct members, each bar linking to the
+  // group page; a message instead of an empty chart when there are none.
+  function groupBars(perGroup) {
+    var items = (perGroup || []).slice(0, 8).map(function (g) {
+      return { label: g.label, count: g.count, href: '#/groups/' + encodeURIComponent(g.label) };
+    });
+    if (!items.length) return '<p class="muted">' + esc(t('dash.groupChart.empty')) + '</p>';
+    return global.Ui.barList(items, { label: t('dash.groupChart') });
+  }
 
   function statCard(label, value) {
     return '<div class="stat-card"><div class="stat-value">' + esc(String(value)) + '</div>' +

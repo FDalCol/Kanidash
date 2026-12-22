@@ -786,6 +786,28 @@ async function main() {
     assert(at('GET', '/domain'), 'GET /v1/domain');
   });
 
+  await test('API client: members-per-group — label field, builtin groups excluded, sorted', () => {
+    const g = (name, members, extra) => ({ attrs: Object.assign({ name: [name], member: members }, extra || {}) });
+    // builtin by class (base.rs:84-88) and/or reserved UUID range (uuids.rs DYNAMIC_RANGE_MINIMUM_UUID)
+    assert(env.Api.isBuiltin(g('idm_admins', [], { class: ['group', 'object', 'Builtin'], uuid: ['00000000-0000-0000-0000-000000000001'] })), 'class + UUID');
+    assert(env.Api.isBuiltin(g('old', [], { class: ['group'], uuid: ['00000000-0000-0000-0000-000000000035'] })), 'UUID prefix alone');
+    assert(env.Api.isBuiltin(g('marked', [], { class: ['builtin'] })), 'class alone');
+    assert(!env.Api.isBuiltin(g('idm_lookalike', [], { class: ['group'], uuid: ['00000000-0000-0000-0001-000000000000'] })),
+      'first dynamic UUID and an idm_ name are NOT builtin');
+    assert(!env.Api.isBuiltin(g('ops', [], { uuid: ['a1b2c3d4-0000-4000-8000-000000000000'] })), 'normal group');
+    const out = env.Api.membersPerGroup([
+      g('system_admins', ['admin'], { class: ['builtin', 'group'] }),
+      g('beta', ['a', 'b']),
+      g('alpha', ['a', 'b']),
+      g('big', ['a', 'b', 'c']),
+      g('empty', [])
+    ]);
+    assertEq(JSON.stringify(out),
+      JSON.stringify([{ label: 'big', count: 3 }, { label: 'alpha', count: 2 }, { label: 'beta', count: 2 }, { label: 'empty', count: 0 }]),
+      'label + count, builtin dropped, by count then name');
+    assertEq(env.Api.membersPerGroup([]).length, 0, 'empty input');
+  });
+
   await test('API client: group payloads never send displayname (ACP-illegal on groups)', async () => {
     // Groups have no writable displayname upstream: dl14/dl15
     // idm_acp_group_manage create/modify attrs = Name/Description/Mail/
@@ -1346,7 +1368,8 @@ async function main() {
       'user detail POSIX card', 'user detail SSH keys card', 'user detail POSIX/SSH read-only',
       'group detail POSIX row', 'service account POSIX/SSH cards', 'service account POSIX/SSH read-only',
       'group detail service-account members', 'group detail service-account listing denied',
-      'dashboard service-account + POSIX cards', 'dashboard service-account list denied']) skip(n, 'jsdom missing');
+      'dashboard service-account + POSIX cards', 'dashboard service-account list denied',
+      'dashboard members-per-group bars', 'dashboard members-per-group empty']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1409,7 +1432,7 @@ async function main() {
           activeUsers: 1, passkeyOnlyUsers: 0, people: fakePeople, groups: fakeGroups
         }),
         analytics: async () => ({
-          membersPerGroup: fakeGroups.map((g) => ({ name: g.attrs.name[0], count: g.attrs.member.length })),
+          membersPerGroup: env.Api.membersPerGroup(fakeGroups),
           passkeyUsers: 1, totalUsers: fakePeople.length, passkeyAdoption: 33
         }),
         listPeople: async () => fakePeople,
@@ -1580,12 +1603,101 @@ async function main() {
       const view = w.document.getElementById('view');
       assertEq(view.querySelectorAll('.stat-card').length, 7,
         'seven stat cards (4 stats + service accounts + POSIX accounts + domain card from GET /v1/domain)');
-      assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bars + ring charts');
+      assert(view.querySelectorAll('.chart svg').length >= 3, 'pie + bar list + ring charts');
       assertIncludes(view.innerHTML, 'Your roles', 'roles card');
       assertIncludes(view.innerHTML, 'idm_admins', 'role chip');
       // Audit is documented as server-log-only (Kanidm 1.10 has no audit API)
       assertIncludes(view.innerHTML, 'Audit logs', 'audit-logs info card');
       assertIncludes(view.innerHTML, 'docker logs', 'points to the server log');
+      dom.window.close();
+    });
+
+    // Feeds the dashboard the real membersPerGroup() over custom groups.
+    function dashWithGroups(groups) {
+      const dom = makeDom(['idm_admins']);
+      const w = dom.window;
+      w.Api.analytics = async () => ({
+        membersPerGroup: env.Api.membersPerGroup(groups),
+        passkeyUsers: 1, totalUsers: fakePeople.length, passkeyAdoption: 33
+      });
+      w.location.hash = '#/dashboard';
+      w.App.route();
+      return dom;
+    }
+    function groupChartCard(w) {
+      return Array.from(w.document.querySelectorAll('#view .card'))
+        .find((c) => c.textContent.indexOf('Direct members per group') >= 0);
+    }
+
+    await test('dashboard: members-per-group bars — names, builtin excluded, top 8, links', async () => {
+      const groups = [
+        { attrs: { name: ['idm_admins'], class: ['builtin', 'group', 'object'], uuid: ['00000000-0000-0000-0000-000000000001'],
+          member: Array.from({ length: 50 }, (_, i) => 'u' + i) } },
+        { attrs: { name: ['idm_all_persons'], class: ['group', 'object'], uuid: ['00000000-0000-0000-0000-000000000035'],
+          member: Array.from({ length: 40 }, (_, i) => 'u' + i) } }
+      ];
+      for (let i = 1; i <= 10; i++) {
+        groups.push({ attrs: { name: ['team-' + String(i).padStart(2, '0')], class: ['group', 'object'],
+          uuid: ['a1b2c3d4-0000-4000-8000-0000000000' + String(i).padStart(2, '0')],
+          member: Array.from({ length: i }, (_, k) => 'm' + k) } });
+      }
+      groups.push({ attrs: { name: ['a&b <x>'], class: ['group'], uuid: ['b1b2c3d4-0000-4000-8000-000000000000'],
+        member: Array.from({ length: 20 }, (_, k) => 'm' + k) } });
+      const dom = dashWithGroups(groups);
+      const w = dom.window;
+      await sleep(20);
+      const chart = groupChartCard(w);
+      assert(chart, 'chart card titled "Direct members per group"');
+      const labels = Array.from(chart.querySelectorAll('.bar-name')).map((n) => n.textContent);
+      assertEq(labels.length, 8, 'at most 8 bars');
+      assertEq(labels.join(','), 'a&b <x>,team-10,team-09,team-08,team-07,team-06,team-05,team-04',
+        'group names shown, ordered by direct members');
+      assert(labels.indexOf('idm_admins') < 0 && labels.indexOf('idm_all_persons') < 0, 'builtin groups excluded');
+      const counts = Array.from(chart.querySelectorAll('.bar-count')).map((n) => n.textContent);
+      assertEq(counts.join(','), '20,10,9,8,7,6,5,4', 'member count next to each name');
+      // Readable at any card width: names/counts are HTML text above the
+      // bar; the stretched SVG bars carry no text; widths are relative.
+      assert(!chart.querySelector('svg text'), 'no SVG text that would be scaled down');
+      const rows = Array.from(chart.querySelectorAll('ol.bar-list > li'));
+      assertEq(rows.length, 8, 'one list row per group');
+      const head = rows[0].querySelector('.bar-head');
+      const track = rows[0].querySelector('svg.bar-track');
+      assert(head && track && head.compareDocumentPosition(track) === w.Node.DOCUMENT_POSITION_FOLLOWING,
+        'name/count come BEFORE (above) the bar');
+      assertEq(track.getAttribute('preserveAspectRatio'), 'none', 'bar stretches to the card width');
+      const fills = rows.map((r) => r.querySelector('svg.bar-track rect:not(.bar-bg)').getAttribute('width'));
+      assertEq(fills[0], '100.00', 'largest group spans the full width');
+      assertEq(fills[1], '50.00', 'others proportional to the largest');
+      assertEq(chart.querySelector('ol.bar-list').getAttribute('aria-label'), 'Direct members per group (top 8)',
+        'list has an accessible name');
+      assertEq(chart.querySelector('ol.bar-list').getAttribute('role'), 'list',
+        'still announced as a list once CSS removes the numbering');
+      assertEq(head.textContent, 'a&b <x> 20', 'name and count are separate words for assistive tech');
+      // The look lives in css/ only: every class used has a rule there.
+      const css = readFile('css/styles.css');
+      for (const cls of ['chart-barlist', 'bar-list', 'bar-row', 'bar-head', 'bar-name', 'bar-count', 'bar-track', 'bar-bg']) {
+        assert(chart.querySelector('.' + cls) && css.includes('.' + cls + ' {'), cls + ' is used and styled');
+      }
+      assert(/\.bar-bg \{ fill: var\(--border\)/.test(css), 'track colour follows the light/dark theme');
+      const links = Array.from(chart.querySelectorAll('a.bar-row'));
+      assertEq(links.length, 8, 'one link per bar');
+      assertEq(links[0].getAttribute('href'), '#/groups/a%26b%20%3Cx%3E', 'link escaped + URI-encoded');
+      assertEq(links[1].getAttribute('href'), '#/groups/team-10', 'link to the group page');
+      assert(!chart.querySelector('[onclick], [style], script'), 'no inline handlers or style attributes (CSP)');
+      dom.window.close();
+    });
+
+    await test('dashboard: members-per-group empty state when only builtin groups exist', async () => {
+      const dom = dashWithGroups([
+        { attrs: { name: ['idm_admins'], class: ['builtin', 'group'], member: ['admin'] } },
+        { attrs: { name: ['system_admins'], uuid: ['00000000-0000-0000-0000-000000000019'], member: ['admin'] } }
+      ]);
+      const w = dom.window;
+      await sleep(20);
+      const chart = groupChartCard(w);
+      assert(chart, 'chart card still present');
+      assert(!chart.querySelector('svg'), 'no empty chart');
+      assertIncludes(chart.textContent, 'No groups yet besides Kanidm', 'empty-state message');
       dom.window.close();
     });
 

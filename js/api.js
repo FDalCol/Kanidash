@@ -263,16 +263,7 @@
       var results = await Promise.all([Api.listPeople(), Api.listGroups()]);
       var people = results[0] || [];
       var groups = results[1] || [];
-      var perGroup = [];
-      for (var i = 0; i < groups.length; i++) {
-        var g = groups[i];
-        var members = Api.attrs(g, 'member');
-        perGroup.push({
-          name: Api.attr(g, 'name') || Api.attr(g, 'uuid') || '?',
-          count: members.length
-        });
-      }
-      perGroup.sort(function (a, b) { return b.count - a.count; });
+      var perGroup = Api.membersPerGroup(groups);
       var withPasskey = 0;
       for (var j = 0; j < people.length; j++) {
         if (Api.attrs(people[j], 'passkeys').length > 0) withPasskey++;
@@ -283,6 +274,40 @@
         totalUsers: people.length,
         passkeyAdoption: people.length ? Math.round((withPasskey / people.length) * 100) : 0
       };
+    },
+
+    // Kanidm's own (builtin) entries: the server reserves every UUID below
+    // DYNAMIC_RANGE_MINIMUM_UUID 00000000-0000-0000-0001-000000000000
+    // (server/lib/src/constants/uuids.rs:539 in v1.10.5, :543 in v1.11.0),
+    // refuses that range for non-internal creates and tags internal ones
+    // with class "builtin" (server/lib/src/plugins/base.rs:84-94, same in
+    // both tags). Check the class, and the UUID prefix as a fallback.
+    isBuiltin: function (entry) {
+      var classes = Api.attrs(entry, 'class');
+      for (var i = 0; i < classes.length; i++) {
+        if (String(classes[i]).toLowerCase() === 'builtin') return true;
+      }
+      return String(Api.attr(entry, 'uuid') || '').toLowerCase()
+        .indexOf('00000000-0000-0000-0000-') === 0;
+    },
+
+    // Direct members per non-builtin group (the `member` attribute, not
+    // nested or dynamic membership), most members first, ties by name.
+    // Items carry `label` + `count`, the shape the Ui bar charts draw.
+    membersPerGroup: function (groups) {
+      var out = [];
+      for (var i = 0; i < (groups || []).length; i++) {
+        var g = groups[i];
+        if (Api.isBuiltin(g)) continue;
+        out.push({
+          label: Api.attr(g, 'name') || Api.attr(g, 'uuid') || '?',
+          count: Api.attrs(g, 'member').length
+        });
+      }
+      out.sort(function (a, b) {
+        return (b.count - a.count) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0);
+      });
+      return out;
     },
 
     // Returns true if the account is inside its validity window.
