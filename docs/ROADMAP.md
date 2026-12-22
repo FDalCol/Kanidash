@@ -54,7 +54,15 @@ the CHANGELOG.
 - Track upstream 1.10.x/1.11.x/1.12.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
 
-## Planned — host enrolment script generator
+## Planned — v1.5.0
+
+### Theme button in the top bar
+
+Switches between light, dark and auto from any page. Today the theme can only
+be changed in **Settings**. The button reuses the existing `theme` setting and
+`App.applyTheme`, so both controls always show the same value.
+
+### Host enrolment script generator
 
 A page that generates the shell script which sets up a Linux host to log in
 Kanidm accounts and to serve their SSH public keys. Requirements, settled
