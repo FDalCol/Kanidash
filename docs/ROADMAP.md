@@ -44,8 +44,9 @@ and the Apps create/hardening work.
 ## Shipped — v1.4.0 (2026-12-22)
 
 First Kanidash release: POSIX accounts and groups, SSH public keys,
-service-account POSIX/SSH cards, live compatibility check, dashboard and
-Domain settings fixes. Details in the CHANGELOG.
+service-account POSIX/SSH cards, live compatibility check, Kanidm 1.12
+support, release workflow, dashboard and Domain settings fixes. Details in
+the CHANGELOG.
 
 ## Next — patches after v1.4.0
 
@@ -93,11 +94,11 @@ for organisations running dozens of SSO apps.
 - **Domain card** ✅ shipped in Unreleased (`GET /v1/domain`; `_image`
   upload deferred).
 - **CI server matrix**: run `test/integration.sh` against every supported
-  Kanidm line so the support is enforced on every commit (landed after
-  v1.4.0, see v1.3 below).
+  Kanidm line so the support is enforced on every commit (landed in
+  Kanidash v1.4.0, see v1.3 below).
 - **Release automation**: GitHub Action that builds the release zip and its
   `.sha256`, and publishes the UI container to GHCR with semver tags (landed
-  in Kanidash, see v1.3 below).
+  in Kanidash v1.4.0, see v1.3 below).
 
 ## v1.2 — "Operations at scale"
 
@@ -151,10 +152,9 @@ v1.3.0.
   upload stays deferred).
 - **k6 load-test report** ✅ published in `docs/load-test/` (script +
   method + sizing guidance; results attached on first operator run).
-- **CI server matrix** — not part of v1.3.0, although this page said so: up
-  to v1.4.0 the integration suite ran only against `kanidm/server:1.11.0`.
-  Since then CI runs it on the pinned images `1.10.5`, `1.11.2` and
-  `1.12.4`.
+- **CI server matrix** — not part of v1.3.0, although this page said so: the
+  integration suite ran only against `kanidm/server:1.11.0`. Since Kanidash
+  v1.4.0 CI runs it on the pinned images `1.10.5`, `1.11.2` and `1.12.4`.
 - **Release automation** — not part of v1.3.0, although this page said so:
   the repository had no `release.yml`. Kanidash adds it: a `v*` tag runs all
   the checks, publishes `ghcr.io/fdalcol/kanidash-ui` and prepares a draft

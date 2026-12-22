@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+First release of the fork. Upgrading from Shenasa 1.3.0 needs no
+reconfiguration: configuration object, OAuth2 client id, browser storage
+keys and container names are the same.
+
 ### Added
 
 - **Kanidm 1.12 support**, tested on `1.12.4`.
@@ -21,44 +27,6 @@ adheres to [Semantic Versioning](https://semver.org/).
   stays open and explains which version is needed. The matching
   `ssh-mldsa44-ed25519-cert` certificates are refused like the other
   certificate types.
-
-### Changed
-
-- **`deploy/docker-compose.yml` pins `kanidm/server:1.12.4`** (was `1.11.0`).
-  ⚠️ **Back up the Kanidm database before upgrading**: Kanidm cannot go back
-  to an earlier version. It also upgrades one minor release at a time: from
-  1.10, go to `1.11.2` first. `deploy/setup.sh` now refuses to skip a
-  release, as it already refused to downgrade. Steps in `deploy/README.md`.
-- **The release zip no longer contains `js/config.js`**, so extracting it over
-  an installation keeps your configuration. For a first installation copy
-  `js/config.example.js` to `js/config.js` (`deploy/setup.sh` does it).
-- **Development only**: CI runs the integration suite on pinned
-  `kanidm/server` images `1.10.5`, `1.11.2` and `1.12.4`, and also on
-  pushes to `feature/**` and `fix/**` branches. The suite now covers the
-  POSIX extension, SSH public keys, service accounts and their group
-  membership, and the shape of `GET /v1/domain`, re-reading the entry after
-  every write.
-
-### Fixed
-
-- **Manager of groups and service accounts on Kanidm 1.12**: that version
-  returns `entry_managed_by` as the bare UUID of the group instead of
-  `name@domain`. Kanidash showed the UUID, and the group form refused to save
-  when it started with a digit. The name is now looked up in the group list;
-  when it is not readable the UUID stays visible and can be saved unchanged.
-- The 1.3.0 notes below and the roadmap stated that CI ran against Kanidm
-  1.10.5 and 1.11.0. It only ran against 1.11.0; both texts are corrected.
-- The same notes announced a `release.yml` workflow that was never in the
-  repository; the texts are corrected.
-
-## [1.4.0] - 2026-12-22
-
-First release of the fork. Upgrading from Shenasa 1.3.0 needs no
-reconfiguration: configuration object, OAuth2 client id, browser storage
-keys and container names are the same.
-
-### Added
-
 - **POSIX and SSH key cards on service accounts**, same behaviour and same
   gate (`idm_unix_admins`) as on the user page.
 - **Service accounts as group members** in the add-member menu of the group
@@ -103,10 +71,10 @@ keys and container names are the same.
   advertising it), absolute lowercase login shell (`loginshell` is iutf8,
   which the server lowercases — `Value::new_iutf8`,
   `server/lib/src/value.rs`), single-line SSH tag without `:` `/` `\`,
-  and a one-line OpenSSH public key of one of the eight plain types the
-  server's parser knows. Kanidm's Cargo.lock pins sshkey-attest 0.6.1-dev,
-  whose `proto::PublicKey` re-exports sshkeys 0.3.4 (`src/proto.rs:6`).
-  The types are `ssh-ed25519`, `ssh-rsa`, `ssh-dss`,
+  and a one-line OpenSSH public key of one of the eight plain types that
+  every supported server knows, or the post-quantum type above. Up to
+  v1.12.3, Kanidm uses sshkeys 0.3.4 through sshkey-attest
+  (`src/proto.rs:6`). The eight types are `ssh-ed25519`, `ssh-rsa`, `ssh-dss`,
   `ecdsa-sha2-nistp256/384/521`, `sk-ssh-ed25519@openssh.com` and
   `sk-ecdsa-sha2-nistp256@openssh.com` (`KeyType::from_name`,
   `src/keytype.rs:68-187`). OpenSSH **certificates** (`*-cert-v01@openssh.com`)
@@ -117,10 +85,24 @@ keys and container names are the same.
 - `error.403.unix` and a `'unix'` context in `Ui.handleError`, on the
   model of the existing tier messages. Read-only sessions keep the
   existing `error.403.readonly` path.
-- 25 new self-tests (96/96), covering the features and fixes of this release.
+- 28 new self-tests (99/99), covering the features and fixes of this release.
 
 ### Changed
 
+- **`deploy/docker-compose.yml` pins `kanidm/server:1.12.4`** (was `1.11.0`).
+  ⚠️ **Back up the Kanidm database before upgrading**: Kanidm cannot go back
+  to an earlier version. It also upgrades one minor release at a time: from
+  1.10, go to `1.11.2` first. `deploy/setup.sh` now refuses to skip a
+  release, as it already refused to downgrade. Steps in `deploy/README.md`.
+- **The release zip no longer contains `js/config.js`**, so extracting it over
+  an installation keeps your configuration. For a first installation copy
+  `js/config.example.js` to `js/config.js` (`deploy/setup.sh` does it).
+- **Development only**: CI runs the integration suite on pinned
+  `kanidm/server` images `1.10.5`, `1.11.2` and `1.12.4`, and also on
+  pushes to `feature/**` and `fix/**` branches. The suite now covers the
+  POSIX extension, SSH public keys, service accounts and their group
+  membership, and the shape of `GET /v1/domain`, re-reading the entry after
+  every write.
 - **Renamed to Kanidash** in the UI, documentation, package and container
   image (`kanidash-ui`). Technical identifiers keep the `shenasa` name so
   that upgrades need no reconfiguration. Exported files are now called
@@ -138,6 +120,15 @@ keys and container names are the same.
 
 ### Fixed
 
+- **Manager of groups and service accounts on Kanidm 1.12**: that version
+  returns `entry_managed_by` as the bare UUID of the group instead of
+  `name@domain`. Kanidash showed the UUID, and the group form refused to save
+  when it started with a digit. The name is now looked up in the group list;
+  when it is not readable the UUID stays visible and can be saved unchanged.
+- The 1.3.0 notes below and the roadmap stated that CI ran against Kanidm
+  1.10.5 and 1.11.0. It only ran against 1.11.0; both texts are corrected.
+- The same notes announced a `release.yml` workflow that was never in the
+  repository; the texts are corrected.
 - **Domain settings and dashboard domain card**: `GET /v1/domain` answers a
   list (`Vec<ProtoEntry>`, `https/v1.rs` `domain_get`) but was read as a
   single entry. The card never appeared, the form started empty, and saving
