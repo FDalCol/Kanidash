@@ -1093,6 +1093,16 @@
     });
   }
 
+  // Servers before 1.12.4 answer a bare 400 to a post-quantum key: their
+  // parser does not know the type (sshkeys 0.3.4). Returns the explanation,
+  // or null when the 400 has another cause (e.g. a damaged key).
+  function mldsaRejection(err, key) {
+    if (!err || err.status !== 400 || key.indexOf('ssh-mldsa44-ed25519 ') !== 0) return null;
+    var older = global.Store.serverOlderThan(1, 12, 4);
+    if (older === null) return t('ssh.mldsa.unknown');
+    return older ? t('ssh.mldsa.old', { version: global.Store.serverVersion }) : null;
+  }
+
   function sshKeyModal(root, kind, entry) {
     var cfg = UNIX_KINDS[kind];
     var name = global.Api.attr(entry, 'name') || '';
@@ -1139,7 +1149,10 @@
             global.Ui.toast(t('ssh.added'), 'success');
             Pages[cfg.reload](root, name);
           } catch (err) {
-            global.Ui.handleError(err, 'unix');
+            var reason = mldsaRejection(err, data.key);
+            // Clears the errors of an earlier attempt as well.
+            global.Ui.showFieldErrors(el, reason ? { key: reason } : {});
+            if (!reason) global.Ui.handleError(err, 'unix');
           }
         });
       }

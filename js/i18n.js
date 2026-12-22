@@ -323,6 +323,8 @@
     'ssh.remove.confirm': 'Remove the SSH key "{tag}" from {name}?',
     'ssh.added': 'SSH key added.',
     'ssh.removed': 'SSH key removed.',
+    'ssh.mldsa.old': 'Not saved: this server runs Kanidm {version}, which does not know ssh-mldsa44-ed25519 keys. They need Kanidm 1.12.4 or later. Update the server or use another key type, e.g. ssh-ed25519.',
+    'ssh.mldsa.unknown': 'Not saved: the server rejected this key. ssh-mldsa44-ed25519 keys need Kanidm 1.12.4 or later, and the version of this server is unknown. Check it, or use another key type, e.g. ssh-ed25519.',
     'validation.gid.format': 'GID must be a whole number.',
     'validation.gid.range': 'GID {value} overlaps a system range. Allowed: 1000–60000, 60578–61183, 65520–65533, 65536–2147483647.',
     'validation.shell.format': 'Login shell must be an absolute path without spaces, e.g. /bin/bash.',

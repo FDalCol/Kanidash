@@ -283,8 +283,11 @@
   // SshPublicKey::from_string, where sshkey_attest::proto::PublicKey is a
   // re-export of sshkeys::PublicKey (sshkey-attest src/proto.rs:6).
   // sshkeys 0.3.4 src/pubkey.rs:274 from_string resolves the type name with
-  // KeyType::from_name (src/keytype.rs:68-187): the eight plain types below
-  // (ssh-dss included), plus five *-cert-v01@openssh.com certificate types.
+  // KeyType::from_name (src/keytype.rs:68-187): the first eight plain types
+  // below (ssh-dss included), plus five *-cert-v01@openssh.com certificate
+  // types. Kanidm v1.12.4 moved to sshkey-attest 0.6.3 / sshkeys 0.4.0, which
+  // adds ssh-mldsa44-ed25519 and its -cert form (keytype.rs:188-203); servers
+  // up to v1.12.3 answer 400 to it (see sshKeyModal in js/pages.js).
   // Certificates are refused separately: from_string reads them with the
   // plain-key layout (from_reader, pubkey.rs:364), so the certificate
   // nonce would be stored as the key. The blob is decoded with base64's
@@ -293,8 +296,8 @@
   // rejected here rather than half-stored. The type name must also match
   // the one inside the blob (KeyTypeMismatch, pubkey.rs:318-320); the server
   // checks that.
-  var SSH_PUBKEY_RE = /^(ssh-ed25519|ssh-rsa|ssh-dss|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+\/]+={0,2}( [^\r\n]*)?$/;
-  var SSH_CERT_RE = /^(ssh-rsa|ssh-dss|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-ed25519)-cert-v01@openssh\.com\s/;
+  var SSH_PUBKEY_RE = /^(ssh-ed25519|ssh-rsa|ssh-dss|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-mldsa44-ed25519) [A-Za-z0-9+\/]+={0,2}( [^\r\n]*)?$/;
+  var SSH_CERT_RE = /^(ssh-rsa|ssh-dss|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-ed25519|ssh-mldsa44-ed25519)-cert(-v01@openssh\.com)?\s/;
 
   // One OpenSSH public-key line. A pasted PRIVATE key is refused with its
   // own message so it is never sent to the server. The server re-parses

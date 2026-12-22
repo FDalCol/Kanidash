@@ -145,7 +145,9 @@ add-to-group also needs group-member rights.
   be an absolute, lowercase path (the server lowercases it).
 - **SSH public keys** (`idm_unix_admins`) — the keys stored on the
   account, by tag. **Add SSH key** takes a tag (e.g. `laptop`) and one
-  OpenSSH public-key line (the `.pub` file). A tag that already exists is
+  OpenSSH public-key line (the `.pub` file). Post-quantum
+  `ssh-mldsa44-ed25519` keys need Kanidm 1.12.4 or later; older servers
+  refuse them and the dialog says so. A tag that already exists is
   refused, because Kanidm would silently ignore the new key. A pasted
   private key is refused and wiped from the form, and never sent.
   **Delete** removes the key by its tag. Kanidm stores keys whether or

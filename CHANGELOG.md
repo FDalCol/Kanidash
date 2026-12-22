@@ -15,6 +15,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **Release workflow**: a `v*` tag runs every check, publishes the UI image
   `ghcr.io/fdalcol/kanidash-ui` and prepares a draft release with the zip and
   its `.sha256`.
+- **Post-quantum SSH keys**: the Add SSH key dialog accepts
+  `ssh-mldsa44-ed25519`, which Kanidm supports from v1.12.4 (sshkeys 0.4.0,
+  `src/keytype.rs:188`). Older servers, up to v1.12.3, answer 400: the dialog
+  stays open and explains which version is needed. The matching
+  `ssh-mldsa44-ed25519-cert` certificates are refused like the other
+  certificate types.
 
 ### Changed
 
