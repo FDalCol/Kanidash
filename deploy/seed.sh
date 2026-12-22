@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# seed.sh — OPTIONAL organisation provisioning for Shenasa deployments.
+# seed.sh — OPTIONAL organisation provisioning for Kanidash deployments.
 #
 # By default this script provisions NO data. It only creates the recommended
 # real delegation structure when you ask for it:
@@ -108,7 +108,7 @@ add_member() { # group member
 if [ "$CREATE_OPERATORS" = "1" ]; then
   log "creating operators group '$OPERATORS_GROUP'…"
   api POST /v1/group "$(jq -nc --arg n "$OPERATORS_GROUP" \
-    '{attrs:{name:[$n], displayname:["Shenasa operators"]}}')" >/dev/null || true
+    '{attrs:{name:[$n], displayname:["Kanidash operators"]}}')" >/dev/null || true
   # Delegate the two UI roles Kanidm manages by group membership.
   log "granting idm_people_admins + idm_group_admins to '$OPERATORS_GROUP'…"
   api POST "/v1/group/idm_people_admins/_attr/member" \
@@ -128,7 +128,7 @@ if [ -n "$OPERATOR_NAME" ]; then
   api POST "/v1/group/$OPERATORS_GROUP/_attr/member" \
     "$(jq -nc --arg m "$OPERATOR_NAME@$KANIDM_DOMAIN" '[$m]')" >/dev/null
   log "operator '$OPERATOR_NAME' is a member of '$OPERATORS_GROUP'."
-  log "Next: ask them to sign in to the Shenasa UI and register a passkey (Profile page)."
+  log "Next: ask them to sign in to the Kanidash UI and register a passkey (Profile page)."
 fi
 
 # --- verification ---------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 Operator guide for `#/apps`. Every endpoint below is the Kanidm 1.10 / 1.11
 REST surface (`libs/client/src/oauth.rs`, `server/core/src/https/v1.rs`).
-Shenasa does not invent a second contract.
+Kanidash does not invent a second contract.
 
 Requires the **`idm_oauth2_admins`** role. Writes also need an active
 **write window** (top-bar **Unlock write access**). `idm_admins` has no
@@ -44,7 +44,7 @@ never accepts a caller-chosen secret (`idm_oauth2_rs_basic_create` does
 not take one). Changing the dropdown only picks `_public` vs `_basic`.
 The live note under the dropdown says so.
 
-After **Save**, Shenasa:
+After **Save**, Kanidash:
 
 1. POSTs the create body.
 2. PATCHes `oauth2_rs_origin: [landing]`. Create does **not** write
@@ -90,7 +90,7 @@ Checkbox → `PATCH` `oauth2_strict_redirect_uri` `"true"` / `"false"`.
 
 Attribute: `oauth2_rs_origin` (multi-valued https URLs).
 
-Shenasa replaces the whole list on each add/remove (`PATCH`). The
+Kanidash replaces the whole list on each add/remove (`PATCH`). The
 official CLI appends via `POST /v1/oauth2/{id}/_attr/oauth2_rs_origin`
 (`kanidm system oauth2 add-redirect-url`). Same attribute.
 
@@ -138,7 +138,7 @@ password for that application.
 
 ---
 
-## 4. How Shenasa itself signs in (the template)
+## 4. How Kanidash itself signs in (the template)
 
 `deploy/bootstrap.sh` creates the **public** client `shenasa_admin_ui`:
 
@@ -146,7 +146,7 @@ password for that application.
 - strict = true
 - scope maps for the admin role groups → `openid profile email groups`
 
-Shenasa’s SSO uses Authorization Code + PKCE S256 against
+Kanidash’s SSO uses Authorization Code + PKCE S256 against
 `<origin>/ui/oauth2` (never `/v1/oauth2`, never the American-spelled
 `/oauth2/authorize`). Tokens go to `<origin>/oauth2/token`. Discovery:
 
@@ -155,7 +155,7 @@ Shenasa’s SSO uses Authorization Code + PKCE S256 against
 ```
 
 Kanidm’s OIDC access token is **not** valid on `/v1`. After SSO, REST
-calls use the web-session cookie. That is why Shenasa’s own client is
+calls use the web-session cookie. That is why Kanidash’s own client is
 public, not basic.
 
 Copy this pattern for other public SPAs. Use **basic** only when the
@@ -208,7 +208,7 @@ model.
 | Convert public ↔ basic | No API |
 | Image / logo upload | `_image` exists upstream; not wired |
 | Device-flow toggle | API exists; not wired |
-| Disable PKCE on a public client | Possible upstream; Shenasa does not offer it (insecure) |
+| Disable PKCE on a public client | Possible upstream; Kanidash does not offer it (insecure) |
 | Guess scope maps | You must add them |
 
 ---

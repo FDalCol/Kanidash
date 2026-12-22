@@ -79,6 +79,6 @@ http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ...HEADERS });
   fs.createReadStream(abs).pipe(res);
 }).listen(PORT, () => {
-  console.log(`Shenasa dev server: http://localhost:${PORT}/`);
+  console.log(`Kanidash dev server: http://localhost:${PORT}/`);
   console.log('Set the Kanidm API URL via Settings or ?apiUrl=https://idm.example.com/v1');
 });

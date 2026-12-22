@@ -1,3 +1,7 @@
+> **Historical document** from the upstream project,
+> [Shenasa](https://github.com/mirzamohamadi/Shenasa). Its names, links and
+> commands refer to the original repository, not to Kanidash.
+
 **Shenasa v1.3.0** is the first public tag after **v1.1.0**. It ships the
 roadmap *Operations at scale* and *Deeper lifecycle* work in one release
 (the v1.2 tag is skipped). Still a static vanilla-JS SPA: no framework,

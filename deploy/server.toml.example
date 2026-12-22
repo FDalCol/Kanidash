@@ -1,4 +1,4 @@
-# Kanidm server configuration for Shenasa deployments.
+# Kanidm server configuration for Kanidash deployments.
 # Rendered by deploy/setup.sh (SHENASA_DOMAIN tokens are replaced).
 # Reference: https://kanidm.github.io/kanidm/stable/server_admin/config.html
 

@@ -34,7 +34,7 @@ unrelated hardware would be dishonest sizing guidance.
 
 ## What the load models
 
-Shenasa is a static SPA: browsers talk to Kanidm **directly**, so the UI
+Kanidash is a static SPA: browsers talk to Kanidm **directly**, so the UI
 adds no proxy hop. The per-admin request profile is:
 
 | UI event | Kanidm requests |
@@ -64,6 +64,6 @@ of ≈ 3 requests/admin — well modelled by `K6_RPS=150` worst case.
   at target RPS = scale vertically first (Kanidm 1.10/1.11 has no stable
   replication — horizontal HA lands in the v2.0 roadmap).
 - If `/v1/person` p95 degrades with directory growth, prefer page-local
-  filtering (Shenasa renders max 15 rows per page by design) and keep the
+  filtering (Kanidash renders max 15 rows per page by design) and keep the
   passkey-adoption report for maintenance windows — it is the only flow
   whose cost scales with group size.

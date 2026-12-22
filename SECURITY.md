@@ -2,22 +2,25 @@
 
 ## Scope
 
-Shenasa is a client-side admin UI for Kanidm. The **authorisation authority
-is always the Kanidm server**; Shenasa never grants permissions itself. This
-policy covers the Shenasa repository (UI, deploy layer, scripts).
+Kanidash is a client-side admin UI for Kanidm. The **authorisation authority
+is always the Kanidm server**; Kanidash never grants permissions itself. This
+policy covers the Kanidash repository (UI, deploy layer, scripts).
 
 ## Reporting a vulnerability
 
 Please report vulnerabilities **privately**. Do not open public issues for
 security problems.
 
-- Report via **GitHub private vulnerability reporting** (*Security →
-  Advisories → Report a vulnerability* on the repository page), or the
-  contact address listed in the repository profile/README.
+- Report via **GitHub private vulnerability reporting**:
+  <https://github.com/FDalCol/Kanidash/security/advisories/new>
+  (*Security → Advisories → Report a vulnerability*).
 - Include: affected versions, reproduction steps, impact, and whether a
   working exploit exists.
-- We aim to acknowledge within **3 business days** and provide a fix or
-  mitigation plan within **30 days** for confirmed issues.
+- Kanidash has a single maintainer: reports are handled **on a best-effort
+  basis**, with no guaranteed response or fix time.
+
+Kanidash is a fork of [Shenasa](https://github.com/mirzamohamadi/Shenasa).
+Report here anything found in Kanidash, including code inherited from it.
 
 If the issue is in **Kanidm itself**, report it upstream via
 <https://github.com/kanidm/kanidm/security>.
@@ -45,7 +48,7 @@ If the issue is in **Kanidm itself**, report it upstream via
 - **Write scope (step-up)**: interactive logins are read-only at the
   Kanidm access layer (`AccessScope::ReadOnly`) until the user completes a
   passkey step-up (`POST /v1/reauth`), which grants a ~10-minute write
-  window enforced server-side. Shenasa never fabricates write authority;
+  window enforced server-side. Kanidash never fabricates write authority;
   it only surfaces and requests this server-issued window.
 - **XSS**: all user-provided values are escaped with `Ui.esc()` before
   insertion into HTML; smoke tests assert injected markup stays inert.
@@ -73,8 +76,8 @@ If the issue is in **Kanidm itself**, report it upstream via
 ## Security audits
 
 - **[docs/security-audit-1.0.0.md](docs/security-audit-1.0.0.md)** — full
-  pre-release audit of v1.0.0 (2026-08-06): methodology, findings F1–F6
-  (all fixed before release), and documented accepted risks.
+  pre-release audit of Shenasa v1.0.0 (2026-08-06), before the fork:
+  methodology, findings F1–F6 (all fixed before release), and documented accepted risks.
 
 ## Deployment hardening checklist
 

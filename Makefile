@@ -1,4 +1,4 @@
-# Shenasa — common dev/ops tasks.
+# Kanidash — common dev/ops tasks.
 # Usage: make <target>
 
 SHELL := /bin/sh
@@ -45,19 +45,19 @@ check: ## lint + test
 start: ## Serve the static UI locally for development (port 8080)
 	node scripts/serve.js
 
-image: ## Build the shenasa-ui container image
-	docker build -f deploy/Dockerfile.ui -t shenasa-ui:latest .
+image: ## Build the kanidash-ui container image
+	docker build -f deploy/Dockerfile.ui -t kanidash-ui:latest .
 
 integration: ## Real-Kanidm integration test (requires docker)
 	bash test/integration.sh
 
 release: check ## Build a versioned static bundle in dist/
 	@version=$$(node -p "require('./package.json').version"); \
-	mkdir -p dist/shenasa-ui-$$version; \
-	cp index.html dist/shenasa-ui-$$version/; \
-	cp -r css js dist/shenasa-ui-$$version/; \
-	cd dist && tar -czf shenasa-ui-$$version.tar.gz shenasa-ui-$$version; \
-	echo "dist/shenasa-ui-$$version.tar.gz"
+	mkdir -p dist/kanidash-ui-$$version; \
+	cp index.html dist/kanidash-ui-$$version/; \
+	cp -r css js dist/kanidash-ui-$$version/; \
+	cd dist && tar -czf kanidash-ui-$$version.tar.gz kanidash-ui-$$version; \
+	echo "dist/kanidash-ui-$$version.tar.gz"
 
 clean: ## Remove generated artifacts (keeps deploy/, source, node_modules)
 	rm -rf dist deploy/out deploy/ui

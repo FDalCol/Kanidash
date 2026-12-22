@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# setup.sh — one-command organisation setup for Shenasa + Kanidm.
+# setup.sh — one-command organisation setup for Kanidash + Kanidm.
 #
 #   bash deploy/setup.sh idm.example.com                    # single-origin
-#   bash deploy/setup.sh idm.example.com shenasa.example.com # two-domain
+#   bash deploy/setup.sh idm.example.com kanidash.example.com # two-domain
 #   bash deploy/setup.sh idm.example.com --seed             # + operator provisioning
 #
 # What it does:
@@ -68,7 +68,7 @@ mkdir -p "$SCRIPT_DIR/out" "$SCRIPT_DIR/tls" "$SCRIPT_DIR/ui"
 if [ ! -f "$SCRIPT_DIR/tls/chain.pem" ]; then
   log "generating a local CA and server certificate for $DOMAIN (dev/quickstart)…"
   openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes \
-    -subj "/CN=Shenasa quickstart CA" \
+    -subj "/CN=Kanidash quickstart CA" \
     -keyout "$SCRIPT_DIR/tls/ca-key.pem" -out "$SCRIPT_DIR/tls/ca.pem" >/dev/null 2>&1
   SAN="DNS:$DOMAIN"
   [ "$TWO_DOMAIN" = "1" ] && SAN="$SAN,DNS:$UI_DOMAIN"
@@ -320,7 +320,7 @@ cat <<EOF
  Deployment complete
 ============================================================
  Kanidm:      https://$DOMAIN
- Shenasa UI:  $( [ "$TWO_DOMAIN" = "0" ] && echo "https://$DOMAIN/admin/" || echo "https://$UI_DOMAIN/" )
+ Kanidash UI:  $( [ "$TWO_DOMAIN" = "0" ] && echo "https://$DOMAIN/admin/" || echo "https://$UI_DOMAIN/" )
  API (v1):    $( [ "$TWO_DOMAIN" = "0" ] && echo "https://$DOMAIN/v1" || echo "https://$UI_DOMAIN/v1" )
 
  Sign in with "Sign in with SSO" after adding users to the role groups

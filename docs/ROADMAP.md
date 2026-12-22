@@ -1,4 +1,7 @@
-# Shenasa development roadmap
+# Kanidash development roadmap
+
+> Kanidash is a fork of [Shenasa](https://github.com/mirzamohamadi/Shenasa).
+> Milestones up to v1.3.0 were shipped by Shenasa, before the fork.
 
 Public roadmap. Versioning follows semver; dates are targets, not promises.
 The guiding rules stay the same as for v1.0.0: **every feature must be
@@ -38,9 +41,15 @@ and the Apps create/hardening work.
 - Operator docs: `docs/USER-GUIDE.md` rewritten for every page;
   `docs/APPS.md` added.
 
-## Next — patches after v1.3.0
+## Shipped — v1.4.0 (2026-12-22)
 
-- Field feedback from the first v1.3.0 deployments; a11y/wording polish.
+First Kanidash release: POSIX accounts and groups, SSH public keys,
+service-account POSIX/SSH cards, live compatibility check, dashboard and
+Domain settings fixes. Details in the CHANGELOG.
+
+## Next — patches after v1.4.0
+
+- Field feedback from the first v1.4.0 deployments; a11y/wording polish.
 - Track upstream 1.10.x/1.11.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
 
@@ -153,9 +162,9 @@ each is re-verified per upstream release:
 
 ## Version-support policy
 
-- Each Shenasa release names its **verified Kanidm range** in the README
+- Each Kanidash release names its **verified Kanidm range** in the README
   compatibility table; the Settings badge reflects detection at runtime.
-- New upstream minor → verified within one Shenasa release cycle;
+- New upstream minor → verified within one Kanidash release cycle;
   support is only claimed after the source diff method above has run.
 - Security fixes land on the latest minor only; users on older minors get
   a "please upgrade" note in the advisory.

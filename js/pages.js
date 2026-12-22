@@ -768,10 +768,10 @@
   }
 
   function exportUsersCsv(filtered, canPii) {
-    global.Ui.download('shenasa-users.csv', usersToCsv(filtered, canPii), 'text/csv');
+    global.Ui.download('kanidash-users.csv', usersToCsv(filtered, canPii), 'text/csv');
   }
   function exportUsersJson(filtered) {
-    global.Ui.download('shenasa-users.json', JSON.stringify(filtered, null, 2), 'application/json');
+    global.Ui.download('kanidash-users.json', JSON.stringify(filtered, null, 2), 'application/json');
   }
 
   // Naive but quoted-field-aware CSV line parser.
@@ -1523,7 +1523,7 @@
       out.groups.push({ name: name, members: members });
     }
     out.groups.sort(function (a, b) { return a.name.localeCompare(b.name); });
-    global.Ui.download('shenasa-groups.json', JSON.stringify(out, null, 2), 'application/json');
+    global.Ui.download('kanidash-groups.json', JSON.stringify(out, null, 2), 'application/json');
   }
 
   // Group-membership CSV import. Dry-run first: every row is classified as
@@ -2780,7 +2780,7 @@
         var resetUrl = global.ShenaConfig.isSafeHttpUrl(resetBase) ? resetBase + '/ui/reset' : '';
         global.Ui.openModal({
           title: t('profile.changePassword'),
-          body: '<p>Password changes are performed in Kanidm\u2019s own credential-update UI so credentials never pass through Shenasa:</p>' +
+          body: '<p>Password changes are performed in Kanidm\u2019s own credential-update UI so credentials never pass through Kanidash:</p>' +
             (resetUrl
               ? '<p><a class="btn btn-primary" href="' + esc(resetUrl) + '" target="_blank" rel="noopener noreferrer">Open Kanidm credential reset</a></p>'
               : '<p class="error-text">Configure a valid https API URL first.</p>')
@@ -3364,7 +3364,7 @@
         var e = lastExpiring[i];
         lines.push(csvCell(e.name) + ',' + csvCell(global.Ui.formatDate(e.expires)) + ',' + csvCell(e.daysLeft));
       }
-      global.Ui.download('shenasa-expiring.csv', lines.join('\n'), 'text/csv');
+      global.Ui.download('kanidash-expiring.csv', lines.join('\n'), 'text/csv');
     });
 
     // ---- Passkey-only adoption per group --------------------------------

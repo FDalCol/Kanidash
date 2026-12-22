@@ -1,11 +1,11 @@
-# Caddyfile for Shenasa + Kanidm.
+# Caddyfile for Kanidash + Kanidm.
 # Rendered by deploy/setup.sh: SHENASA_DOMAIN and SHENASA_UI_DOMAIN are
 # replaced with real values. Keep only the vhost(s) matching your topology.
 #
-# Topology A — single-origin: Kanidm + Shenasa on the same domain, the SPA
+# Topology A — single-origin: Kanidm + Kanidash on the same domain, the SPA
 #              served under /admin/.
-# Topology B — two-domain:     Kanidm on idm.example.com and Shenasa on
-#              shenasa.example.com.
+# Topology B — two-domain:     Kanidm on idm.example.com and Kanidash on
+#              kanidash.example.com.
 
 {
 	# admin email for ACME (used when no local certificate is configured)
@@ -30,7 +30,7 @@
 
 # ---------------------------------------------------------------------------
 # Topology A (single-origin): https://SHENASA_DOMAIN serves Kanidm, and the
-# Shenasa SPA under /admin/.
+# Kanidash SPA under /admin/.
 #   SPA URL:    https://SHENASA_DOMAIN/admin/
 #   API URL:    https://SHENASA_DOMAIN/v1        (passed to the SPA as apiUrl)
 #   Redirect:   https://SHENASA_DOMAIN/admin/    (OIDC landing on the SPA)

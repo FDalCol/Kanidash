@@ -1,4 +1,4 @@
-# Standalone SPA server for the shenasa-ui container image.
+# Standalone SPA server for the kanidash-ui container image.
 # Serves only the static SPA with hardened headers on :80.
 {
 	admin off

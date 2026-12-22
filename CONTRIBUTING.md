@@ -1,7 +1,11 @@
-# Contributing to Shenasa
+# Contributing to Kanidash
 
-Thanks for helping improve Shenasa! This project has a deliberately strict
+Thanks for helping improve Kanidash! This project has a deliberately strict
 architecture — please keep it intact.
+
+Kanidash is a fork of [Shenasa](https://github.com/mirzamohamadi/Shenasa)
+by mirzamohamadi. Issues and pull requests for the fork go to
+<https://github.com/FDalCol/Kanidash>.
 
 ## Hard constraints
 

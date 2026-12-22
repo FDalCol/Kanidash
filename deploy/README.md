@@ -1,26 +1,26 @@
-# Deploying Shenasa with Kanidm
+# Deploying Kanidash with Kanidm
 
-This directory brings up a **real Kanidm server plus the Shenasa UI**. There
+This directory brings up a **real Kanidm server plus the Kanidash UI**. There
 are two phases; phase 2 depends on phase 1.
 
 - **Phase 1 — Deploy Kanidm** (server, TLS, database, systemd/container)
-- **Phase 2 — Integrate Shenasa** (OAuth2 client, static hosting, sign-in)
+- **Phase 2 — Integrate Kanidash** (OAuth2 client, static hosting, sign-in)
 
 The fastest path is `setup.sh`, which does both phases in one command.
 
 ```
 bash deploy/setup.sh idm.example.com                     # Topology A (single-origin)
-bash deploy/setup.sh idm.example.com shenasa.example.com # Topology B (two-domain)
+bash deploy/setup.sh idm.example.com kanidash.example.com # Topology B (two-domain)
 ```
 
 ## Topology A — single-origin (recommended default)
 
-Kanidm and Shenasa share one domain; the SPA lives under `/admin/`:
+Kanidm and Kanidash share one domain; the SPA lives under `/admin/`:
 
 | piece | URL |
 | --- | --- |
 | Kanidm | `https://idm.example.com` |
-| Shenasa UI | `https://idm.example.com/admin/` |
+| Kanidash UI | `https://idm.example.com/admin/` |
 | REST API (`apiUrl`) | `https://idm.example.com/v1` |
 | OIDC redirect | `https://idm.example.com/admin/` |
 
@@ -28,11 +28,11 @@ No CORS is involved: the browser only ever talks to one origin.
 
 ## Topology B — two-domain
 
-Kanidm on `idm.example.com`, Shenasa on `shenasa.example.com`.
+Kanidm on `idm.example.com`, Kanidash on `kanidash.example.com`.
 **Recommended setup:** the SPA vhost also reverse-proxies `/v1`, `/oauth2`,
 `/_session` and `/.well-known` (see `Caddyfile.example` /
 `nginx/two-domain.conf.example`), so the browser still talks to a single
-origin (`apiUrl=https://shenasa.example.com/v1`) and **no CORS is needed**.
+origin (`apiUrl=https://kanidash.example.com/v1`) and **no CORS is needed**.
 If you instead point the SPA directly at `https://idm.example.com/v1`, that
 route goes cross-origin and **needs CORS**: both example configs pin
 `Access-Control-Allow-Origin` to the exact SPA origin, answer preflight
@@ -42,9 +42,9 @@ credentials.
 | piece | URL |
 | --- | --- |
 | Kanidm | `https://idm.example.com` |
-| Shenasa UI | `https://shenasa.example.com` |
-| REST API (`apiUrl`) | `https://shenasa.example.com/v1` (proxied) or `https://idm.example.com/v1` (CORS) |
-| OIDC redirect | `https://shenasa.example.com/` |
+| Kanidash UI | `https://kanidash.example.com` |
+| REST API (`apiUrl`) | `https://kanidash.example.com/v1` (proxied) or `https://idm.example.com/v1` (CORS) |
+| OIDC redirect | `https://kanidash.example.com/` |
 
 ---
 
@@ -64,7 +64,7 @@ credentials.
 4. **Start**: `docker compose -f deploy/docker-compose.yml up -d` (or
    `make up`). Watch with `make logs`.
 
-## Phase 2 — Integrate Shenasa
+## Phase 2 — Integrate Kanidash
 
 1. `bootstrap.sh` recovers the `idm_admin` password
    (`kanidmd recover-account` inside the container), logs in over the REST
@@ -81,7 +81,7 @@ credentials.
    or CLI (`kanidm group add-members idm_people_admins jane@idm.example.com`),
    or with the optional provisioning:
    `bash deploy/seed.sh --operators-group --operator jane --email jane@…`.
-4. Sign in at the Shenasa URL with **Sign in with SSO** or
+4. Sign in at the Kanidash URL with **Sign in with SSO** or
    **Sign in with passkey**.
 
 ## One-command setup (details)
@@ -106,7 +106,7 @@ Re-running it is safe; existing TLS material and configuration are kept.
       returns the discovery document **and** its `authorization_endpoint`
       starts with `https://idm.example.com/ui/oauth2` (origin root,
       not `/v1`).
-- [ ] Opening the Shenasa URL → login card offers **SSO** and **passkey**;
+- [ ] Opening the Kanidash URL → login card offers **SSO** and **passkey**;
       no username/password form.
 - [ ] SSO redirects to Kanidm, returns with `?code`, the SPA exchanges it at
       `<origin>/oauth2/token` (check DevTools → Network — never
@@ -121,7 +121,7 @@ Re-running it is safe; existing TLS material and configuration are kept.
 
 ### Audit logs
 
-Kanidm 1.10 does not expose audit events over its REST API (Shenasa
+Kanidm 1.10 does not expose audit events over its REST API (Kanidash
 therefore has no audit page). Every server event is logged with an
 operation UUID — read them with:
 
@@ -145,7 +145,7 @@ docker logs shenasa-kanidm --since 1h | grep -i <operation-id-or-user>
 
 Kanidm handles thousands of accounts and dozens of applications on modest
 hardware — the hot paths are Rust/async with an in-memory entry cache in
-front of LMDB. Shenasa itself is a **static SPA: it never sits in the
+front of LMDB. Kanidash itself is a **static SPA: it never sits in the
 token path** and adds zero latency to your SSO traffic. Reference points
 for ~2,000 users and ~50 applications:
 
@@ -189,7 +189,7 @@ changing it).
 
 ## Running Kanidm 1.11 (default pin) — and staying on 1.10
 
-Shenasa is verified compatible with **both** Kanidm 1.10.x and 1.11.x (the
+Kanidash is verified compatible with **both** Kanidm 1.10.x and 1.11.x (the
 two releases expose identical `/v1` route sets; their builtin ACP and auth
 constants match — evidence in the README compatibility table). The deploy
 layer pins `kanidm/server:1.11.0` by default; to stay on the battle-tested
@@ -223,11 +223,11 @@ Upgrading an existing 1.10 deployment to 1.11:
 4. From `deploy/`: `docker compose pull kanidm && docker compose up -d`
    and watch `docker compose logs -f kanidm` until the migration
    completes.
-5. Verify: **Settings** in Shenasa shows the detected server version with
+5. Verify: **Settings** in Kanidash shows the detected server version with
    a green *supported* badge (read from the `X-KANIDM-VERSION` header), or
    `curl -sI https://<your-domain>/ | grep -i x-kanidm-version`.
 
-Shenasa needs **no config change** for 1.11 — the UI talks to the same
+Kanidash needs **no config change** for 1.11 — the UI talks to the same
 endpoints and detects the version automatically.
 
 ⚠️ **Re-running `setup.sh` after re-unzipping a release zip** resets

@@ -1,9 +1,9 @@
-# Shenasa User Guide
+# Kanidash User Guide
 
 How every page actually works, plus the RBAC / tiering model.
 
 - Audience: identity administrators, service-desk staff, security engineers.
-- Applies to: **Shenasa v1.3.0** with **Kanidm 1.10.x or 1.11.x**
+- Applies to: **Kanidash v1.4.0** with **Kanidm 1.10.x or 1.11.x**
   (recommended 1.10.5 / verified 1.11.0). Settings badges the live
   `X-KANIDM-VERSION` header.
 - Kanidm is always the authority. Where this guide names a server file,
@@ -16,9 +16,9 @@ OAuth2/OIDC applications have a dedicated operator guide:
 
 ## 1. Mental model
 
-### 1.1 Shenasa is a client
+### 1.1 Kanidash is a client
 
-Shenasa never grants permissions. It hides buttons you cannot use and
+Kanidash never grants permissions. It hides buttons you cannot use and
 explains denials. **Every operation is re-authorised by Kanidm.** A 403
 is final. A server-side grant works even if the UI still looks
 conservative — reload.
@@ -37,7 +37,7 @@ prove possession again (same idea as `sudo`):
 - The chip shows 🔒 read-only or ✍ *Writes until HH:MM*.
 - Reads always work.
 
-This is Kanidm’s design, not a Shenasa limitation.
+This is Kanidm’s design, not a Kanidash limitation.
 
 ### 1.3 Two sign-in methods
 
@@ -137,7 +137,7 @@ add-to-group also needs group-member rights.
 - **POSIX account** (`idm_unix_admins`) — status, GID number, login
   shell. **Enable POSIX** calls `POST /v1/person/{id}/_unix`. Leave the
   GID empty and the server derives one from the UUID. It **cannot be
-  undone** from Shenasa: Kanidm has no API to remove the extension, so
+  undone** from Kanidash: Kanidm has no API to remove the extension, so
   there is no Disable button and the dialog warns you first. **Edit
   POSIX** sends only the fields you changed. An empty field keeps the
   current value, because Kanidm has no API to clear it. Accepted GIDs:
@@ -254,7 +254,7 @@ reads. Nothing is stored on the server.
 Your identity, auth method, groups. Email edit needs
 `idm_people_self_mail_write`. Passkeys and password changes go to
 Kanidm’s own credential manager / `/ui/reset` — credentials never pass
-through Shenasa.
+through Kanidash.
 
 ### 3.12 Settings (`#/settings`)
 
@@ -321,7 +321,7 @@ read-write **off** unless the integration writes. Copy once.
 ## 5. RBAC & tiering
 
 Builtin ACPs: `server/lib/src/migration_data/dl14/access.rs` (dl15 is
-additive). Shenasa’s gates match these.
+additive). Kanidash’s gates match these.
 
 ### 5.1 Builtin roles
 

@@ -1,43 +1,43 @@
-# GO-LIVE checklist — public GitHub publish (v1.3.0)
+# GO-LIVE checklist — public GitHub publish (v1.4.0)
 
-Publishing Shenasa v1.3.0 to **github.com/mirzamohamadi/shenasa**.
-Paste-ready names and notes: `docs/GITHUB-RELEASE-v1.3.0.md`.
+Publishing Kanidash v1.4.0 to **github.com/FDalCol/Kanidash**.
+Release notes: the `[1.4.0]` section of `CHANGELOG.md`.
 
 ## 1. Pre-flight (local)
 
-- [ ] `npm install && npm run check` is green (71 tests at time of writing).
+- [ ] `npm install && npm run check` is green (96 tests at time of writing).
 - [ ] On a Docker host: `bash test/integration.sh` — must print
       `creating basic OAuth2 client` and
       `public + basic OAuth2 and SSO endpoints OK`.
 - [ ] No secrets in the working tree. Real credentials may only live in
       `deploy/out/`, `deploy/tls/` (git-ignored).
 - [ ] `git check-ignore -v deploy/tls/key.pem` succeeds.
-- [ ] `package.json` version is `1.3.0`; CHANGELOG `[1.3.0]` is dated;
-      README compatibility table says v1.3.0.
+- [ ] `package.json` version is `1.4.0`; CHANGELOG `[1.4.0]` is dated;
+      README compatibility table says v1.4.0.
 - [ ] `js/config.js` defaults are `idm.example.com` placeholders.
 
 ## 2. Repository About (web UI)
 
-- [ ] Description = the 350-char block in `docs/GITHUB-RELEASE-v1.3.0.md`
-      (replace the leftover v1.1.0 / Kanidm 1.10-only line).
+- [ ] Description names Kanidash, the Kanidm range (1.10.x / 1.11.x) and
+      that it is a fork of Shenasa.
 - [ ] Topics: `kanidm`, `identity-management`, `admin-ui`, `webauthn`,
       `passkeys`, `fido2`, `oidc`, `oauth2`, `rbac`, `vanilla-javascript`,
       `security`.
 - [ ] Protect `main` (PR + CI green, no force-push).
+- [ ] Forks start with Issues and Actions off: enable both.
 - [ ] Security: Dependabot alerts, private vulnerability reporting
       (SECURITY.md is in place).
 
 ## 3. Commit, tag, release
 
-Follow **`docs/GITHUB-RELEASE-v1.3.0.md` §2** exactly.
+Follow **`docs/RELEASING.md` §1–2**.
 
-- [ ] One commit on `main`.
-- [ ] Annotated tag `v1.3.0` — do **not** also push `v1.3.1` or `v1.2.0`.
-- [ ] `git push origin main`, then `gh release create` (or the web UI),
-      then `git push origin v1.3.0`.
-- [ ] Confirm `release.yml` attached `shenasa-admin-v1.3.0.zip` + `.sha256`.
-- [ ] Confirm GHCR image `ghcr.io/mirzamohamadi/shenasa-ui:1.3.0` if the
-      workflow ran.
+- [ ] CI is green on `main`, integration job included.
+- [ ] Annotated tag `v1.4.0`. The `v1.0.0`–`v1.3.0` tags belong to Shenasa.
+- [ ] `git push origin main`, then `git push origin v1.4.0`, then
+      `gh release create v1.4.0 --repo FDalCol/Kanidash`.
+- [ ] Attach the zip and its `.sha256` by hand: the repository has no
+      release workflow, and no container image is published.
 
 ## 4. Production host (after the tag exists)
 

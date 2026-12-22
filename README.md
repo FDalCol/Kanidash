@@ -1,13 +1,20 @@
-# Shenasa — Admin UI for Kanidm
+# Kanidash — Admin UI for Kanidm
 
-[![Release](https://img.shields.io/badge/release-v1.3.0-blue)](https://github.com/mirzamohamadi/shenasa/releases)
+> **Unofficial web admin UI for Kanidm, not affiliated with the Kanidm
+> project.**
+>
+> **Fork of [Shenasa by mirzamohamadi](https://github.com/mirzamohamadi/Shenasa).**
+> Kanidash continues from Shenasa v1.3.0; see the
+> [CHANGELOG](CHANGELOG.md) for what the fork adds.
+
+[![Release](https://img.shields.io/badge/release-v1.4.0-blue)](https://github.com/FDalCol/Kanidash/releases)
 [![Kanidm compatibility](https://img.shields.io/badge/Kanidm-1.10.x%20%7C%201.11.x-blueviolet)](#compatibility)
-[![CI](https://github.com/mirzamohamadi/shenasa/actions/workflows/ci.yml/badge.svg)](https://github.com/mirzamohamadi/shenasa/actions/workflows/ci.yml)
+[![CI](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml/badge.svg)](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Shenasa is a modern, dependency-free **administration UI for the
+Kanidash is a modern, dependency-free **administration UI for the
 [Kanidm](https://kanidm.com) identity management server**. It is *not* a
-standalone identity provider: the real identity engine is Kanidm. Shenasa
+standalone identity provider: the real identity engine is Kanidm. Kanidash
 gives administrators a clean web UI to manage users, groups, memberships,
 passkeys, OAuth2/OIDC apps, service accounts, reports and sessions —
 instead of using the `kanidm` CLI for everything.
@@ -19,7 +26,7 @@ Kanidm server** through its REST/OIDC/WebAuthn endpoints.
 
 ```
 ┌──────────────────────┐   HTTPS    ┌──────────────────────────────┐
-│   Shenasa UI (SPA)   │ ─────────> │       Kanidm core server     │
+│  Kanidash UI (SPA)   │ ─────────> │       Kanidm core server     │
 │  sign in: SSO (OIDC) │            │  SSO/OIDC · WebAuthn/FIDO2   │
 │  or Passkey (FIDO2)  │            │  LDAP · SCIM · RBAC          │
 │  users/groups/RBAC   │            │  recycle bin · enforced TLS  │
@@ -29,19 +36,19 @@ Kanidm server** through its REST/OIDC/WebAuthn endpoints.
 
 ## Compatibility
 
-**Shenasa v1.3.0 supports Kanidm server `1.10.x` and `1.11.x`** — verified
+**Kanidash v1.4.0 supports Kanidm server `1.10.x` and `1.11.x`** — verified
 by diffing the v1.10.5 and v1.11.0 source trees. The deploy layer pins
 `kanidm/server:1.11.0` by default; `1.10.5` is the verified alternative (see
 `deploy/README.md` "Running Kanidm 1.11"). `deploy/setup.sh` refuses to ever
 roll the pinned image **backwards** below the tag a host already runs —
 Kanidm migrations are one-way.
 
-| Shenasa | Kanidm server | Status |
+| Kanidash | Kanidm server | Status |
 | --- | --- | --- |
-| **v1.3.0** | **1.10.x** (recommended **1.10.5**) | ✅ Supported — every endpoint, auth flow, builtin ACP and error path the UI touches is source-verified against the Kanidm **v1.10.5** tree (file/line evidence in `docs/security-audit-1.0.0.md` and the CHANGELOG) |
-| **v1.3.0** | **1.11.x** (verified **1.11.0**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
-| v1.3.0 | ≤ 1.9.x | ❌ Unsupported — earlier servers lack parts of the 1.10 REST/auth surface this UI relies on (stepped `/v1/auth` passkey flow, `/v1/reauth` write-unlock semantics) |
-| v1.3.0 | ≥ 1.12.x | ⚠️ Unverified — dev series; use *at your own risk* until a Shenasa release states support |
+| **v1.4.0** | **1.10.x** (recommended **1.10.5**) | ✅ Supported — every endpoint, auth flow, builtin ACP and error path the UI touches is source-verified against the Kanidm **v1.10.5** tree (file/line evidence in `docs/security-audit-1.0.0.md` and the CHANGELOG) |
+| **v1.4.0** | **1.11.x** (verified **1.11.0**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
+| v1.4.0 | ≤ 1.9.x | ❌ Unsupported — earlier servers lack parts of the 1.10 REST/auth surface this UI relies on (stepped `/v1/auth` passkey flow, `/v1/reauth` write-unlock semantics) |
+| v1.4.0 | ≥ 1.12.x | ⚠️ Unverified — dev series; use *at your own risk* until a Kanidash release states support |
 
 Notes:
 
@@ -56,6 +63,15 @@ Notes:
   **WebAuthn/FIDO2** support (passkey sign-in and write-unlock require
   it); JavaScript and cookies (the SSO web session) must be enabled.
 
+## Upgrading from Shenasa
+
+Kanidash keeps Shenasa's technical identifiers, so an existing deployment
+works unchanged: the `shenasa_admin_ui` OAuth2 client, the
+`window.SHENASA_CONFIG` object in `js/config.js`, the `SHENASA_*` deploy
+variables, the browser storage keys, the `/srv/shenasa` path and the
+`shenasa-kanidm` / `shenasa-caddy` container names. Replace the static
+files, keep your own `js/config.js`, and hard-refresh the browser.
+
 ## Features
 
 - **Sign-in**: OIDC SSO (Authorization Code + PKCE, S256) or Passkey
@@ -63,7 +79,8 @@ Notes:
 - **Sign-out** ends BOTH the local session and the Kanidm server session
   (GET /ui/logout), so SSO cannot silently re-log you in.
 - **Dashboard**: live stat cards (users, groups, active accounts,
-  passkey-only accounts), SVG charts (status pie, members-per-group bars,
+  passkey-only accounts, service accounts, POSIX accounts), charts (status
+  pie, top 8 groups by direct members without the built-in groups,
   passkey-adoption ring), the server **domain card** (`GET /v1/domain`),
   your roles, and a pointer to the server's own audit log (Kanidm does not
   expose audit events over REST).
@@ -92,7 +109,8 @@ Notes:
   only when the server returned data. The `posixaccount` class alone is
   enough, and the GID then shows as "—" (not visible to you, not "no GID").
 - **Settings**: connection + theme + idle sign-out, live server-version
-  compatibility (`X-KANIDM-VERSION`), the **domain editor** (v1.3,
+  compatibility (`X-KANIDM-VERSION`), a read-only **compatibility check**
+  of the endpoints the UI relies on (with a copyable report), the **domain editor** (v1.3,
   `domain_admins`: display name + account-recovery toggle), optional
   **community locale packs** (audited core stays English-only).
 - **Groups**: search, nested-group filter, pagination; create/edit/delete;
@@ -115,12 +133,14 @@ Notes:
 - **Service accounts** (`idm_service_account_admins`): create/delete
   service accounts, and full **API-token lifecycle** — list (with
   read-only/read-write badges), issue with optional expiry/compact, the
-  full token shown exactly once with QR hand-off, revoke by id.
+  full token shown exactly once with QR hand-off, revoke by id. **POSIX
+  account** and **SSH public keys** cards as on the user page
+  (`idm_unix_admins`).
 - **Recycle bin**: list soft-deleted entries and revive them (real
   `/v1/recycle_bin` endpoints; requires `idm_recycle_bin_admins`). Entries
   are retained for 7 days (Kanidm server constant), then purged by the
   server on schedule — 1.10 exposes no manual per-object purge endpoint,
-  so Shenasa documents this instead of offering a dead button.
+  so Kanidash documents this instead of offering a dead button.
 - **Sessions**: the real current-session token view (`/v1/self/_uat`).
 - **Idle sign-out**: Settings → *Idle sign-out (minutes)* signs the user
   out (locally **and** server-side) after N inactive minutes; 0 = off.
@@ -185,13 +205,13 @@ https://…/?apiUrl=https://idm.example.com/v1&oidcClientId=shenasa_admin_ui&oid
 
 ## Deploying with a real Kanidm server
 
-The `deploy/` layer brings up **Kanidm + Shenasa together** (two supported
+The `deploy/` layer brings up **Kanidm + Kanidash together** (two supported
 topologies):
 
-- **A — single-origin**: Kanidm and Shenasa on the same domain, SPA under
+- **A — single-origin**: Kanidm and Kanidash on the same domain, SPA under
   `/admin/`. `https://idm.example.com/admin/`
-- **B — two-domain**: Kanidm on `idm.example.com`, Shenasa on
-  `shenasa.example.com` (CORS handled by template configs; a same-origin API
+- **B — two-domain**: Kanidm on `idm.example.com`, Kanidash on
+  `kanidash.example.com` (CORS handled by template configs; a same-origin API
   proxy makes CORS unnecessary in practice).
 
 ```sh
@@ -199,7 +219,7 @@ topologies):
 bash deploy/setup.sh idm.example.com
 
 # two-domain:
-bash deploy/setup.sh idm.example.com shenasa.example.com
+bash deploy/setup.sh idm.example.com kanidash.example.com
 
 # pick the pieces manually instead:
 make setup IDM_DOMAIN=idm.example.com
@@ -216,8 +236,8 @@ server with the headers from `deploy/nginx/*.example` or
 `deploy/Caddyfile.ui`. A container image is available:
 
 ```sh
-docker build -f deploy/Dockerfile.ui -t shenasa-ui .
-docker run --rm -p 8080:80 shenasa-ui
+docker build -f deploy/Dockerfile.ui -t kanidash-ui .
+docker run --rm -p 8080:80 kanidash-ui
 ```
 
 ## Configuration
@@ -229,7 +249,7 @@ PKCE client — there is no secret):
 | --- | --- | --- |
 | `apiUrl` | `https://idm.example.com/v1` | Kanidm REST base, **ends in `/v1`** |
 | `oidcClientId` | `shenasa_admin_ui` | public OAuth2 client |
-| `oidcScope` | `openid profile email groups` | without `groups` Kanidm will not emit the SPNs Shenasa maps to UI roles |
+| `oidcScope` | `openid profile email groups` | without `groups` Kanidm will not emit the SPNs Kanidash maps to UI roles |
 | `oidcRedirectUri` | `https://idm.example.com/oauth2/redirect` | must be registered on the client |
 | `theme` | `light` | `light`/`dark`/`auto` |
 
@@ -240,7 +260,7 @@ Overrides (precedence: URL query > localStorage (Settings page) > defaults):
 ```
 
 > **Important:** the OIDC entry points live at the **origin root**, not
-> under `/v1`. Shenasa derives that base by stripping a trailing `/v1` from
+> under `/v1`. Kanidash derives that base by stripping a trailing `/v1` from
 > `apiUrl`. The browser-facing authorise page is `/ui/oauth2` (what Kanidm's
 > discovery document publishes as `authorization_endpoint`), tokens go to
 > `/oauth2/token`, discovery lives under `/oauth2/openid/<client>/…`, and
@@ -249,7 +269,7 @@ Overrides (precedence: URL query > localStorage (Settings page) > defaults):
 
 ## Security model
 
-- Sign-in happens at Kanidm; Shenasa only receives an `id_token` via
+- Sign-in happens at Kanidm; Kanidash only receives an `id_token` via
   Authorization Code + PKCE (state + nonce + S256 challenge). Kanidm's
   OIDC access token is deliberately **not** usable on the `/v1` management
   API (verified against the 1.10 source: `/v1` only trusts domain-key
@@ -257,8 +277,8 @@ Overrides (precedence: URL query > localStorage (Settings page) > defaults):
   REST calls with the Kanidm web-session cookie created during the
   authorise journey — the same mechanism Kanidm's own UI uses. Passkey
   sign-in steps through `/v1/auth` and yields a genuine UserAuthToken,
-  which Shenasa sends as a bearer.
-- Tokens live in memory/sessionStorage (no cookies set by Shenasa, nothing
+  which Kanidash sends as a bearer.
+- Tokens live in memory/sessionStorage (no cookies set by Kanidash, nothing
   in localStorage except the public config override).
 - RBAC only gates UI elements; every operation is re-authorised by Kanidm.
 - Content-Security-Policy: `script-src 'self'` (no inline JS anywhere),
@@ -313,12 +333,12 @@ test/     smoke.test.js (jsdom), integration.sh (real Kanidm)
 - **[docs/APPS.md](docs/APPS.md)** — OAuth2/OIDC clients: create contract,
   secret/origin behaviour, scope maps, adding a third-party app.
 - **[docs/GITHUB-RELEASE-v1.3.0.md](docs/GITHUB-RELEASE-v1.3.0.md)** —
-  paste-ready GitHub About text, tag commands; notes in
+  release pack of the upstream Shenasa v1.3.0 (historical); notes in
   [`docs/RELEASE-NOTES-v1.3.0.md`](docs/RELEASE-NOTES-v1.3.0.md).
 - **[docs/openapi.yaml](docs/openapi.yaml)** — the Kanidm endpoints the
   client uses.
 - **[docs/security-audit-1.0.0.md](docs/security-audit-1.0.0.md)** —
-  pre-1.0 security audit evidence.
+  pre-1.0 security audit evidence (Shenasa, before the fork).
 - **[docs/RELEASING.md](docs/RELEASING.md)** — maintainer release
   procedure (GitHub publish checklist).
 - **[docs/ROADMAP.md](docs/ROADMAP.md)** — public development roadmap.
@@ -329,4 +349,5 @@ test/     smoke.test.js (jsdom), integration.sh (real Kanidm)
 
 See **[CONTRIBUTING.md](CONTRIBUTING.md)** and
 **[CHANGELOG.md](CHANGELOG.md)**.
-Shenasa is released under the **[MIT license](LICENSE)**.
+Kanidash is released under the **[MIT license](LICENSE)**, like Shenasa,
+the project by Mohammad Mirzamohammadi it is forked from.

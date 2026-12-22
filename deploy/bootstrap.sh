@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # bootstrap.sh — recover the idm_admin password and provision the public
-# OAuth2/OIDC client that Shenasa signs in with (Authorization Code + PKCE,
+# OAuth2/OIDC client that Kanidash signs in with (Authorization Code + PKCE,
 # no client secret).
 #
 # Everything is done over Kanidm's real interfaces: `kanidmd recover-account`
@@ -22,7 +22,7 @@
 #   KANIDM_RESOLVE_LOCAL    resolve domain to 127.0.0.1 (default: 1; set 0 if remote)
 #   SHENASA_CLIENT_ID        OAuth2 client id       (default: shenasa_admin_ui)
 #   SHENASA_REDIRECT_URI     OIDC redirect/landing  (default: https://<DOMAIN>/admin/)
-#   SHENASA_DISPLAYNAME      client display name    (default: Shenasa Admin UI)
+#   SHENASA_DISPLAYNAME      client display name    (default: Kanidash Admin UI)
 #
 set -euo pipefail
 
@@ -32,7 +32,7 @@ KANIDM_API_ORIGIN=${KANIDM_API_ORIGIN:-https://${KANIDM_DOMAIN}:8443}
 KANIDM_TLS_CA=${KANIDM_TLS_CA:-$SCRIPT_DIR/tls/ca.pem}
 SHENASA_CLIENT_ID=${SHENASA_CLIENT_ID:-shenasa_admin_ui}
 SHENASA_REDIRECT_URI=${SHENASA_REDIRECT_URI:-https://${KANIDM_DOMAIN}/admin/}
-SHENASA_DISPLAYNAME=${SHENASA_DISPLAYNAME:-Shenasa Admin UI}
+SHENASA_DISPLAYNAME=${SHENASA_DISPLAYNAME:-Kanidash Admin UI}
 
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   COMPOSE=(docker compose -f "$SCRIPT_DIR/docker-compose.yml")
@@ -174,7 +174,7 @@ log "redirect URL (landing) set: $SHENASA_REDIRECT_URI"
 
 # --- 5. Scope maps: role groups -> allowed scopes (groups claim => RBAC) -----
 # POST /v1/oauth2/{rs}/_scopemap/{group} with a JSON list of scopes. The
-# built-in "groups" scope emits group SPNs, which Shenasa maps to UI roles.
+# built-in "groups" scope emits group SPNs, which Kanidash maps to UI roles.
 ROLE_GROUPS="idm_admins idm_people_admins idm_group_admins idm_people_pii_read idm_access_control_admins idm_people_self_mail_write idm_service_desk"
 SCOPES_JSON='["openid","profile","email","groups"]'
 FAILED_GROUPS=""
@@ -214,7 +214,7 @@ fi
 cat <<EOF
 
 ============================================================
- Shenasa OAuth2 client summary
+ Kanidash OAuth2 client summary
 ============================================================
  Client id (public, PKCE — no secret): $SHENASA_CLIENT_ID
  Display name:                         $SHENASA_DISPLAYNAME

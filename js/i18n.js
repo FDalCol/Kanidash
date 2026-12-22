@@ -9,7 +9,7 @@
   'use strict';
 
   var STRINGS = {
-    'app.title': 'Shenasa',
+    'app.title': 'Kanidash',
     'app.subtitle': 'Administration UI for Kanidm',
 
     'login.title': 'Sign in',
@@ -305,7 +305,7 @@
     'unix.readonly': 'Read-only — shows only what the server returned to you. Managing POSIX attributes requires the idm_unix_admins role.',
     'unix.enable.title': 'Enable POSIX: {name}',
     'unix.edit.title': 'Edit POSIX: {name}',
-    'unix.enable.warn': 'This cannot be undone from Shenasa: Kanidm has no API to remove the POSIX extension again. The entry keeps the POSIX class and a GID number.',
+    'unix.enable.warn': 'This cannot be undone from Kanidash: Kanidm has no API to remove the POSIX extension again. The entry keeps the POSIX class and a GID number.',
     'unix.gid.help.enable': 'Optional. Leave empty and the server derives a GID from the entry UUID.',
     'unix.gid.help.edit': 'Leave unchanged to keep the current GID.',
     'unix.shell.help': 'Optional absolute path, e.g. /bin/bash. Empty keeps the current value (Kanidm has no API to clear it).',
@@ -423,7 +423,7 @@
     'login.idleout': 'Signed out due to inactivity — the identity-server session was closed too.',
     'settings.note': 'Configuration is public — never put secrets here.',
     'settings.serverVersion': 'Kanidm server version (auto-detected)',
-    'settings.serverVersion.help': 'Read live from the server\'s X-KANIDM-VERSION response header after any request. This release of Shenasa supports Kanidm:',
+    'settings.serverVersion.help': 'Read live from the server\'s X-KANIDM-VERSION response header after any request. This release of Kanidash supports Kanidm:',
     'settings.compat.supported': 'supported',
     'settings.compat.unsupported': 'NOT supported — see README compatibility table',
     'settings.compat.unknown': 'not detected yet',
@@ -453,7 +453,7 @@
     'compat.reason.network': 'Network error: no response from the server.',
     'compat.reason.http': 'HTTP {status}',
     'compat.reason.header': 'Header missing or unreadable (a proxy may strip it, or CORS may not expose it).',
-    'compat.report.title': 'Shenasa — Kanidm compatibility check (read-only)',
+    'compat.report.title': 'Kanidash — Kanidm compatibility check (read-only)',
 
     // ---- Bulk operations (users page) ----------------------------------
     'nav.reports': 'Reports',
@@ -539,7 +539,7 @@
     'reports.diff.col.removed': 'Members removed',
     'reports.passkey.col.class': 'Class',
     'reports.diff.noChanges': 'No membership changes between the two exports.',
-    'reports.diff.badFile': 'Could not parse {file} as a Shenasa group export.',
+    'reports.diff.badFile': 'Could not parse {file} as a Kanidash group export.',
     'reports.diff.groupOnlyNew': 'only in newer export',
     'reports.diff.groupOnlyOld': 'only in older export',
     'reports.expired': 'expired',

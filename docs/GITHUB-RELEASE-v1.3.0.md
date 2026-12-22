@@ -1,5 +1,9 @@
 # GitHub publish pack — Shenasa v1.3.0
 
+> **Historical document** from the upstream project,
+> [Shenasa](https://github.com/mirzamohamadi/Shenasa). Its names, links and
+> commands refer to the original repository, not to Kanidash.
+
 Paste-ready names, descriptions, tag, and release notes.
 
 GitHub currently has tags `v1.0.0` and `v1.1.0` only. This tree is the

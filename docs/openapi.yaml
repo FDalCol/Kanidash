@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: Kanidm endpoints used by Shenasa
+  title: Kanidm endpoints used by Kanidash
   version: "0.2.0"
   description: |
-    Reference for the Kanidm HTTP endpoints the Shenasa client calls.
+    Reference for the Kanidm HTTP endpoints the Kanidash client calls.
 
     **CRITICAL layout rule:** OIDC/OAuth2 endpoints live at the
     **origin root**, NOT under `/v1`:
@@ -15,12 +15,12 @@ info:
     * `<origin>/oauth2/openid/<client_id>/.well-known/openid-configuration`
 
     Only the REST API lives under `<origin>/v1`, including the stepped
-    `/v1/auth` flow Shenasa uses for passkey sign-in. Shenasa computes the
+    `/v1/auth` flow Kanidash uses for passkey sign-in. Kanidash computes the
     OAuth base by stripping a trailing `/v1` from the configured `apiUrl`.
 
     Kanidm's REST surface is versioned by the server itself (`/v1`); a few
     operations below are explicitly version-dependent — they are marked and
-    Shenasa degrades gracefully (501-style messaging) when a server does not
+    Kanidash degrades gracefully (501-style messaging) when a server does not
     expose them.
   license:
     name: MIT
@@ -236,8 +236,8 @@ paths:
       description: >-
         person_id_ssh_pubkeys_post (v1.rs:1660). The body is a BARE JSON
         tuple [tag, key]. A tag that already exists is silently ignored
-        (ValueSetSshKey::insert_checked) — Shenasa blocks duplicates
-        client-side. Shenasa reads keys from the person entry's
+        (ValueSetSshKey::insert_checked) — Kanidash blocks duplicates
+        client-side. Kanidash reads keys from the person entry's
         ssh_publickey values ("tag: key"), not from the GET on this path,
         which drops the tags.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
@@ -439,7 +439,7 @@ paths:
         600s). Writes are otherwise denied 403 on interactive sessions:
         those UATs are ReadWrite{expiry: None}, which
         process_uat_to_identity maps to AccessScope::ReadOnly, and the
-        access layer rejects any write before role evaluation. Shenasa's
+        access layer rejects any write before role evaluation. Kanidash's
         "Unlock write access" feature wraps this flow.
       requestBody:
         required: true
@@ -453,12 +453,12 @@ paths:
   /ui/logout:
     get:
       tags: [self]
-      summary: End the identity-server session (used by Shenasa's sign-out)
+      summary: End the identity-server session (used by Kanidash's sign-out)
       description: >-
         Kanidm 1.10's view_logout_get (https/views/login.rs) calls
         handle_logout AND always destroys the bearer-token, auth-session,
         oauth2-request and credential-update cookies, then redirects to the
-        Kanidm login page. Shenasa fetches it same-origin with
+        Kanidm login page. Kanidash fetches it same-origin with
         credentials:include — or navigates to it top-level in two-domain
         deployments — because clearing local browser state alone leaves the
         Kanidm SSO session alive.
@@ -500,12 +500,12 @@ paths:
   /ui/reset:
     get:
       tags: [credentials]
-      summary: Kanidm's own credential-reset page (Shenasa only constructs this link)
+      summary: Kanidm's own credential-reset page (Kanidash only constructs this link)
       description: >-
         Kanidm 1.10 has no plain webauthn REST endpoints — credential
         enrolment happens inside its audited credential manager, reached via
         a one-time intent token: <origin>/ui/reset?token=<intent>.
-        Shenasa issues the intent with GET
+        Kanidash issues the intent with GET
         /v1/person/{id}/_credential/_update_intent/{ttl} and hands the link
         to the operator to share.
       parameters:
@@ -518,7 +518,7 @@ paths:
       tags: [credentials]
       summary: Kanidm's self-service credential manager (deep-linked from the profile page)
       description: >-
-        Signed-in users enrol passkeys/TOTP here. Shenasa opens this in a new
+        Signed-in users enrol passkeys/TOTP here. Kanidash opens this in a new
         tab instead of re-implementing Kanidm's credential-update session
         protocol (/v1/credential/_update, _status, _commit).
       responses:
@@ -592,7 +592,7 @@ paths:
         * `oauth2_rs_origin` — exact redirect URIs (multi-valued, https).
         * `oauth2_strict_redirect_uri` — "true"/"false" exact-match enforcement.
         The built-in `groups` scope (assigned via `_{,sup_}scopemap`) emits
-        the `groups` claim (group SPNs) Shenasa derives UI roles from.
+        the `groups` claim (group SPNs) Kanidash derives UI roles from.
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/entryId" }]
       requestBody:
@@ -905,7 +905,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
     Unauthorized:
-      description: Unauthenticated / session expired. Shenasa normalises this to ApiError(401, "session expired", "401").
+      description: Unauthenticated / session expired. Kanidash normalises this to ApiError(401, "session expired", "401").
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }

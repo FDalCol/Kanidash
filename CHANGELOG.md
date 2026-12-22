@@ -1,12 +1,31 @@
 # Changelog
 
-All notable changes to Shenasa are documented here. The format follows
+All notable changes to Kanidash are documented here. Kanidash is a fork of
+[Shenasa](https://github.com/mirzamohamadi/Shenasa) by mirzamohamadi: versions
+up to 1.3.0 are Shenasa releases, 1.4.0 is the first Kanidash release.
+The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+First release of the fork. Upgrading from Shenasa 1.3.0 needs no
+reconfiguration: configuration object, OAuth2 client id, browser storage
+keys and container names are the same.
+
 ### Added
+
+- **POSIX and SSH key cards on service accounts**, same behaviour and same
+  gate (`idm_unix_admins`) as on the user page.
+- **Service accounts as group members** in the add-member menu of the group
+  page.
+- **Service accounts and POSIX accounts** stat cards on the dashboard; each
+  is left out when the server does not let you read the data.
+- **Compatibility check** in Settings: on demand, reads the endpoints the UI
+  relies on (GET only), checks status and response shape, and reports OK /
+  Not verifiable / Failed with a copyable report free of personal data.
 
 - **POSIX account card** (user page, gated to `idm_unix_admins` via the
   new `Store.canManageUnix()`): status, GID number and login shell, plus
@@ -56,9 +75,28 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `error.403.unix` and a `'unix'` context in `Ui.handleError`, on the
   model of the existing tier messages. Read-only sessions keep the
   existing `error.403.readonly` path.
-- 9 new self-tests (80/80): role gate, URL/method/body of the four calls,
-  `"tag: key"` parsing, validators (pure logic, no jsdom), and DOM tests
-  of both pages with and without the role.
+- 25 new self-tests (96/96), covering the features and fixes of this release.
+
+### Changed
+
+- **Renamed to Kanidash** in the UI, documentation, package and container
+  image (`kanidash-ui`). Technical identifiers keep the `shenasa` name so
+  that upgrades need no reconfiguration. Exported files are now called
+  `kanidash-*.csv` / `.json`; group exports made with Shenasa still load in
+  the membership diff.
+- **Members-per-group chart** on the dashboard: shows the group names, leaves
+  out the built-in groups (class `builtin` or the reserved UUID prefix),
+  keeps the top 8 by direct members, links each bar to its group and has an
+  empty state. Name and count are readable HTML text above full-width bars.
+
+### Fixed
+
+- **Domain settings and dashboard domain card**: `GET /v1/domain` answers a
+  list (`Vec<ProtoEntry>`, `https/v1.rs` `domain_get`) but was read as a
+  single entry. The card never appeared, the form started empty, and saving
+  it also wrote `domain_allow_account_recovery=false` unless the box was
+  ticked. Only the values that changed are written now, and Save no longer
+  reloads the page.
 
 ### Security
 
@@ -658,7 +696,8 @@ Initial development snapshot (pre-public; never tagged).
 - Documentation: README, deploy two-phase guide, SECURITY, CONTRIBUTING,
   OpenAPI reference, go-live checklist, MIT license.
 
-[Unreleased]: https://github.com/mirzamohamadi/shenasa/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/FDalCol/Kanidash/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/FDalCol/Kanidash/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/mirzamohamadi/shenasa/compare/v1.1.0...v1.3.0
 [1.1.0]: https://github.com/mirzamohamadi/shenasa/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mirzamohamadi/shenasa/releases/tag/v1.0.0

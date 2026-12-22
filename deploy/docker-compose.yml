@@ -1,6 +1,6 @@
-# Shenasa + Kanidm deployment.
+# Kanidash + Kanidm deployment.
 #
-# Topology A (single-origin, default): Kanidm and Shenasa share one domain;
+# Topology A (single-origin, default): Kanidm and Kanidash share one domain;
 # Caddy serves the SPA under /admin/ and proxies everything else to Kanidm.
 # Topology B (two-domain): add a second virtual host for the SPA domain in
 # out/Caddyfile (see examples in deploy/Caddyfile.example) — Caddy serves
@@ -10,7 +10,7 @@
 # Quick start:  bash deploy/setup.sh idm.example.com
 services:
   kanidm:
-    # Pinned to the exact Kanidm release Shenasa is verified against.
+    # Pinned to the exact Kanidm release Kanidash is verified against.
     # Verified-compatible server tags: 1.11.0 (default) and 1.10.5 — the
     # /v1 route sets of the two releases are IDENTICAL and their builtin
     # ACP/auth constants are unchanged (verified by diffing both source

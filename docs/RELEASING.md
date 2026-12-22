@@ -1,13 +1,11 @@
-# Releasing Shenasa (maintainer guide)
+# Releasing Kanidash (maintainer guide)
 
 How to cut a release and publish it on GitHub.
 
-**Current tag to publish: v1.3.0.** Exact title, About text, commit,
-tag message and release notes are in
-[`docs/GITHUB-RELEASE-v1.3.0.md`](GITHUB-RELEASE-v1.3.0.md). GitHub
-still only has `v1.0.0` and `v1.1.0`. Do not also create `v1.3.1`.
+**Next tag to publish: v1.4.0**, the first Kanidash release. Tags `v1.0.0`,
+`v1.1.0` and `v1.3.0` come from Shenasa: never move or reuse them.
 
-Repository: <https://github.com/mirzamohamadi/shenasa>
+Repository: <https://github.com/FDalCol/Kanidash>
 
 ---
 
@@ -38,20 +36,20 @@ grep -n 'K_SERVER\|kanidm/server:' deploy/docker-compose.yml
 ```sh
 git add -A
 git commit -m "Release vX.Y.Z"
-git tag -a vX.Y.Z -m "Shenasa vX.Y.Z"
+git tag -a vX.Y.Z -m "Kanidash vX.Y.Z"
 git push origin main --tags
 
 # build the distributable zip (contents at archive root):
-zip -rq shenasa-admin.zip . \
+zip -rq kanidash-admin.zip . \
   -x "node_modules/*" -x ".git/*" -x ".arena/*" \
   -x "deploy/tls/*" -x "deploy/out/*" -x "deploy/ui/*"
-sha256sum shenasa-admin.zip | tee shenasa-admin.zip.sha256
+sha256sum kanidash-admin.zip | tee kanidash-admin.zip.sha256
 ```
 
 Then publish on GitHub (web UI or `gh`):
 
 ```sh
-gh release create vX.Y.Z shenasa-admin.zip shenasa-admin.zip.sha256 \
+gh release create vX.Y.Z kanidash-admin.zip kanidash-admin.zip.sha256 \
   --title "…" --notes-file RELEASE_TEXT.md      # or paste via the web UI
 ```
 
@@ -70,6 +68,10 @@ Repository hygiene once, not per release:
   automatically once the repo is public and CI has run once.
 
 ---
+
+> **Historical.** Everything below documents releases of the upstream
+> project, Shenasa. It is kept for reference: its commands and URLs point
+> to the original repository, so do not run them for Kanidash.
 
 ## 3. v1.1.0 — the exact release
 

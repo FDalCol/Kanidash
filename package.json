@@ -1,16 +1,19 @@
 {
-  "name": "shenasa",
-  "version": "1.3.0",
+  "name": "kanidash",
+  "version": "1.4.0",
   "private": true,
-  "description": "Shenasa — a modern administration UI for the Kanidm identity management server. Dependency-free static SPA, no build step.",
+  "description": "Kanidash — a modern administration UI for the Kanidm identity management server. Dependency-free static SPA, no build step.",
   "license": "MIT",
   "author": "Mohammad Mirzamohammadi",
+  "contributors": [
+    "FDalCol"
+  ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/mirzamohamadi/shenasa.git"
+    "url": "https://github.com/FDalCol/Kanidash.git"
   },
-  "bugs": "https://github.com/mirzamohamadi/shenasa/issues",
-  "homepage": "https://github.com/mirzamohamadi/shenasa",
+  "bugs": "https://github.com/FDalCol/Kanidash/issues",
+  "homepage": "https://github.com/FDalCol/Kanidash",
   "keywords": [
     "kanidm",
     "identity-management",

@@ -28,10 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - run: docker build -f deploy/Dockerfile.ui -t shenasa-ui:ci .
+      - run: docker build -f deploy/Dockerfile.ui -t kanidash-ui:ci .
       - name: Image contains only static assets
         run: |
-          docker run --rm shenasa-ui:ci sh -c 'ls /srv/shenasa/index.html /srv/shenasa/css/styles.css /srv/shenasa/js'
+          docker run --rm kanidash-ui:ci sh -c 'ls /srv/shenasa/index.html /srv/shenasa/css/styles.css /srv/shenasa/js'
 
   integration:
     name: Integration (real Kanidm)

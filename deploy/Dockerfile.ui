@@ -1,8 +1,8 @@
-# Dockerfile.ui — build a static Shenasa SPA image (Caddy-based).
+# Dockerfile.ui — build a static Kanidash SPA image (Caddy-based).
 # The UI is build-step-free, so this image only copies static files.
 #
-#   docker build -f deploy/Dockerfile.ui -t shenasa-ui:latest .
-#   docker run --rm -p 8080:80 shenasa-ui:latest
+#   docker build -f deploy/Dockerfile.ui -t kanidash-ui:latest .
+#   docker run --rm -p 8080:80 kanidash-ui:latest
 #
 # Context must be the repository ROOT (so COPY can reach js/, css/, index.html).
 
