@@ -1765,16 +1765,16 @@ async function main() {
       await sleep(30);
       assertIncludes(w.document.getElementById('view').innerHTML, 'Example IdM', 'domain display name in stat card');
 
-      const cardLabels = async (entries) => {
+      const domainCards = async (entries) => {
         w.Api.getDomain = async () => entries;
         const root = w.document.createElement('div');
         await w.Pages.dashboard(root);
-        return [...root.querySelectorAll('.stat-card')].map((c) => c.textContent);
+        return [...root.querySelectorAll('.stat-card')].map((c) => c.textContent).filter((x) => x.includes('Domain'));
       };
-      const named = await cardLabels([{ attrs: { name: ['domain_local'], domain_name: ['idm.example.test'] } }]);
-      assertEq(named.length, 5, 'no display name: card still there');
-      assertIncludes(named[4], 'idm.example.test', 'falls back to domain_name, never "domain_local"');
-      assertEq((await cardLabels([])).length, 4, 'unreadable domain (200 []): card omitted');
+      const named = await domainCards([{ attrs: { name: ['domain_local'], domain_name: ['idm.example.test'] } }]);
+      assertEq(named.length, 1, 'no display name: card still there');
+      assertIncludes(named[0], 'idm.example.test', 'falls back to domain_name, never "domain_local"');
+      assertEq((await domainCards([])).length, 0, 'unreadable domain (200 []): card omitted');
       dom.window.close();
     });
 
