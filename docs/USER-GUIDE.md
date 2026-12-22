@@ -137,8 +137,8 @@ add-to-group also needs group-member rights.
 - **POSIX account** (`idm_unix_admins`) — status, GID number, login
   shell. **Enable POSIX** calls `POST /v1/person/{id}/_unix`. Leave the
   GID empty and the server derives one from the UUID. It **cannot be
-  undone** from Kanidash: Kanidm has no API to remove the extension, so
-  there is no Disable button and the dialog warns you first. **Edit
+  undone** from Kanidash: Kanidm has no dedicated command or endpoint to
+  remove the extension, so there is no Disable button and the dialog warns you first. **Edit
   POSIX** sends only the fields you changed. An empty field keeps the
   current value, because Kanidm has no API to clear it. Accepted GIDs:
   1000–60000, 60578–61183, 65520–65533, 65536–2147483647. The shell must

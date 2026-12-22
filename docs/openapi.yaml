@@ -215,7 +215,8 @@ paths:
         person_id_unix_post (server/core/src/https/v1.rs:2011). Always adds
         the posixaccount class; gidnumber and shell are changed only when
         present. Without gidnumber on first enable the server derives one
-        from the UUID. There is NO route that removes the extension.
+        from the UUID. There is no dedicated route that removes the
+        extension.
         Requires idm_unix_admins (idm_acp_account_unix_extend).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/entryId" }]
@@ -360,7 +361,7 @@ paths:
       description: >-
         group_id_unix_post (v1.rs:2437). Always adds the posixgroup class;
         gidnumber is changed only when present (server-derived from the UUID
-        otherwise). No route removes the extension. Requires idm_unix_admins
+        otherwise). No dedicated route removes the extension. Requires idm_unix_admins
         (idm_acp_group_unix_manage / idm_acp_hp_group_unix_manage).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/entryId" }]

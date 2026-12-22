@@ -305,7 +305,7 @@
     'unix.readonly': 'Read-only — shows only what the server returned to you. Managing POSIX attributes requires the idm_unix_admins role.',
     'unix.enable.title': 'Enable POSIX: {name}',
     'unix.edit.title': 'Edit POSIX: {name}',
-    'unix.enable.warn': 'This cannot be undone from Kanidash: Kanidm has no API to remove the POSIX extension again. The entry keeps the POSIX class and a GID number.',
+    'unix.enable.warn': 'This cannot be undone from Kanidash: Kanidm has no dedicated command or endpoint to remove the POSIX extension. The entry keeps the POSIX class and a GID number.',
     'unix.gid.help.enable': 'Optional. Leave empty and the server derives a GID from the entry UUID.',
     'unix.gid.help.edit': 'Leave unchanged to keep the current GID.',
     'unix.shell.help': 'Optional absolute path, e.g. /bin/bash. Empty keeps the current value (Kanidm has no API to clear it).',

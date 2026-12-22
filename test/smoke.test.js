@@ -2421,11 +2421,11 @@ async function main() {
       let view = w.document.getElementById('view');
       assertIncludes(view.innerHTML, 'POSIX account', 'POSIX card shown to idm_unix_admins');
       assertIncludes(view.querySelector('[data-unix-status]').textContent, 'Not enabled', 'honest not-enabled state');
-      assertNotIncludes(view.innerHTML.toLowerCase(), 'disable posix', 'no disable control (no upstream API)');
+      assertNotIncludes(view.innerHTML.toLowerCase(), 'disable posix', 'no disable control (no dedicated upstream endpoint)');
       view.querySelector('[data-unix-edit]').click();
       let m = modalEl(w);
       assert(m.querySelector('[data-unix-warn]'), 'first enable shows the irreversibility warning');
-      assertIncludes(m.textContent, 'no API to remove', 'warning explains why');
+      assertIncludes(m.textContent, 'no dedicated command or endpoint to remove', 'warning explains why');
       // Invalid gid → field error, no request.
       m.querySelector('[name=gidnumber]').value = '500';
       m.querySelector('[data-submit]').click();

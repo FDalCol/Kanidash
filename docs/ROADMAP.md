@@ -54,6 +54,22 @@ the CHANGELOG.
 - Track upstream 1.10.x/1.11.x/1.12.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
 
+## To verify — removing the POSIX extension
+
+Kanidm has no dedicated command or endpoint for it, so Kanidash offers no
+Disable button. Reading the sources, a raw modification may still do it:
+`POST /v1/raw/modify` (the `kanidm raw` command) would have to remove the
+`posixaccount` / `posixgroup` class together with `gidnumber` and
+`loginshell` in a single request. Built-in permissions of different roles add
+up, and `idm_admins` holds both halves: `idm_unix_admins` covers the POSIX
+class and attributes, while `idm_account_policy_admins` (groups) and
+`idm_oauth2_account_admins` (persons) may remove values of `class`. Service
+accounts have no such second role.
+
+**Not tested on a server.** Before any decision: try it on every supported
+Kanidm version, and check what it leaves behind (UNIX password, cached entries
+on the hosts, files owned by the old GID).
+
 ## Planned — v1.5.0
 
 ### Theme button in the top bar

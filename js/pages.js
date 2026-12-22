@@ -934,7 +934,8 @@
   // everyone else an absent attribute does NOT mean "not enabled". The
   // cards are therefore always shown to idm_unix_admins, and to other
   // callers only — read-only — when the server actually returned data.
-  // There is deliberately no "Disable POSIX" control: no route removes it.
+  // There is deliberately no "Disable POSIX" control: no dedicated
+  // route removes it (docs/ROADMAP.md, "Removing the POSIX extension").
   function posixState(entry, posixClass) {
     var gid = global.Api.attr(entry, 'gidnumber');
     var shell = global.Api.attr(entry, 'loginshell');

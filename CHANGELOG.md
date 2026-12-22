@@ -9,6 +9,18 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Development only**: CI starts the container image with a mounted
+  `js/config.js`, as the release notes describe, and checks that this file is
+  served instead of the built-in example.
+
+### Fixed
+
+- **POSIX warning**: the dialog and the documentation said that Kanidm has no
+  API to remove the POSIX extension. What it lacks is a dedicated command or
+  endpoint; the texts now say so, the 1.4.0 notes below included.
+
 ## [1.4.0] - 2026-12-22
 
 First release of the fork. Upgrading from Shenasa 1.3.0 needs no
@@ -144,8 +156,8 @@ keys and container names are the same.
 
 ### Notes (upstream behaviour the UI is honest about)
 
-- **No "Disable POSIX" control**: Kanidm 1.10/1.11 expose no route that
-  removes the extension. The first Enable shows an explicit warning.
+- **No "Disable POSIX" control**: Kanidm has no dedicated command or
+  endpoint to remove the extension. The first Enable shows an explicit warning.
 - **Duplicate SSH tags** are blocked client-side: the server silently
   ignores a key whose tag already exists, without an error
   (`ValueSetSshKey::insert_checked`, `ssh.rs:84`).

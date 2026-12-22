@@ -502,7 +502,7 @@
     // posixaccount/posixgroup class and only touches the fields present
     // (handle_idmaccountunixextend / handle_idmgroupunixextend in
     // server/core/src/actors/v1_write.rs); with no gidnumber on first
-    // enable it derives one from the UUID. There is NO route that removes
+    // enable it derives one from the UUID. No dedicated route removes
     // the extension again.
     extendPersonUnix: function (name, data) {
       return Api._request('POST', '/person/' + enc(name) + '/_unix', unixBody(data, true));
