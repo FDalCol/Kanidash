@@ -2584,6 +2584,62 @@ async function main() {
       return { attrs: Object.assign({ name: ['svc-ci'], displayname: ['CI Deployer'], uuid: ['u-svc'], entry_managed_by: ['svc-managers'], class: ['object', 'account', 'service_account'] }, extra || {}) };
     }
 
+    await test('entry_managed_by as a UUID (Kanidm 1.12) is shown as the group name, and still saves when unreadable', async () => {
+      const MGR = '3f2c1b7e-5d1a-4c55-9b0e-0c4d2a1f9e10';
+      const GONE = '00000000-0000-0000-0000-0000000000aa';
+      const roles = ['idm_service_account_admins', 'idm_group_admins', 'idm_access_control_admins'];
+      const group = (name, managedBy) => ({ attrs: { name: [name], uuid: ['u-' + name], member: [], entry_managed_by: [managedBy] } });
+      const managers = { attrs: { name: ['svc-managers'], spn: ['svc-managers@idm.example.test'], uuid: [MGR], member: [] } };
+      const open = async (hash, setup) => {
+        const dom = makeDom(roles);
+        const w = dom.window;
+        const seen = { groupLists: 0, updates: [] };
+        w.Api.listGroups = async () => { seen.groupLists++; return [managers, group('team-a', MGR), group('team-b', GONE)]; };
+        w.Api.updateGroup = async (n, d) => { seen.updates.push([n, d]); return null; };
+        if (setup) setup(w);
+        w.location.hash = hash;
+        w.App.route();
+        await sleep(40);
+        return { dom, w, seen, view: w.document.getElementById('view') };
+      };
+      // Group list: name when known, UUID when not.
+      let p = await open('#/groups');
+      assertIncludes(p.view.textContent, 'svc-managers', 'group list names the manager');
+      assertNotIncludes(p.view.textContent, MGR, 'no raw UUID for a known manager');
+      assertIncludes(p.view.textContent, GONE, 'unknown manager keeps its UUID');
+      p.dom.window.close();
+      // Group form: prefilled with the name; an unknown one is sent back as is.
+      for (const [name, uuid, value] of [['team-a', MGR, 'svc-managers'], ['team-b', GONE, GONE]]) {
+        p = await open('#/groups/' + name, (w) => { w.Api.getGroup = async () => group(name, uuid); });
+        p.w.document.querySelector('[data-edit-group]').click();
+        const m = modalEl(p.w);
+        assertEq(m.querySelector('[name=entryManagedBy]').value, value, name + ': form value');
+        m.querySelector('[data-submit]').click();
+        await sleep(30);
+        assertEq(p.seen.updates.length, 1, name + ': saved, not blocked by validation');
+        assertEq(p.seen.updates[0][1].entryManagedBy, value, name + ': manager sent');
+        p.dom.window.close();
+      }
+      // Service accounts: list and detail.
+      p = await open('#/svcaccounts', (w) => { w.Api.listServiceAccounts = async () => [svcEntry({ entry_managed_by: [MGR] })]; });
+      assertIncludes(p.view.textContent, 'svc-managers@idm.example.test', 'service account list names the manager');
+      p.dom.window.close();
+      p = await open('#/svcaccounts/svc-ci', (w) => { w.Api.getServiceAccount = async () => svcEntry({ entry_managed_by: [MGR] }); });
+      assertIncludes(p.view.textContent, 'svc-managers@idm.example.test', 'service account detail names the manager');
+      p.dom.window.close();
+      // Group list denied: the page still opens, with the UUID.
+      p = await open('#/svcaccounts/svc-ci', (w) => {
+        w.Api.getServiceAccount = async () => svcEntry({ entry_managed_by: [MGR] });
+        w.Api.listGroups = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      });
+      assertIncludes(p.view.textContent, MGR, 'denied group list: UUID shown, page usable');
+      p.dom.window.close();
+      // 1.10 / 1.11 return a name: no extra request.
+      p = await open('#/svcaccounts/svc-ci', (w) => { w.Api.getServiceAccount = async () => svcEntry(); });
+      assertEq(p.seen.groupLists, 0, 'no group list when the manager is already a name');
+      p.dom.window.close();
+    });
+
     await test('service account detail: POSIX + SSH cards for idm_unix_admins — enable, edit, add, remove, reload', async () => {
       const dom = makeDom(['idm_service_account_admins', 'idm_unix_admins']);
       const w = dom.window;

@@ -20,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Manager of groups and service accounts on Kanidm 1.12**: that version
+  returns `entry_managed_by` as the bare UUID of the group instead of
+  `name@domain`. Kanidash showed the UUID, and the group form refused to save
+  when it started with a digit. The name is now looked up in the group list;
+  when it is not readable the UUID stays visible and can be saved unchanged.
 - The 1.3.0 notes below and the roadmap stated that CI ran against Kanidm
   1.10.5 and 1.11.0. It only ran against 1.11.0; both texts are corrected.
 

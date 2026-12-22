@@ -1379,11 +1379,38 @@
   // ======================================================================
   var groupsState = { q: '', nestedOnly: false, page: 1, groups: [], people: [] };
 
+  // Kanidm 1.10 and 1.11 return entry_managed_by as "name@domain", 1.12 as
+  // the bare UUID of the group: single-value references became a type of
+  // their own (ValueSetRefer) which resolve_valueset does not translate
+  // (v1.12.4 server/lib/src/server/mod.rs:1329, valueset/uuid.rs:708).
+  // Puts the readable form back into the entries; a UUID whose group is
+  // missing or not readable stays as it is. `groups` is optional: without
+  // it the list is loaded, and only when there is a UUID to translate.
+  async function resolveManagers(entries, groups) {
+    var pending = entries.filter(function (en) {
+      return global.Validation.isUuid(global.Api.attr(en, 'entry_managed_by'));
+    });
+    if (!pending.length) return;
+    if (!groups) {
+      try { groups = await global.Api.listGroups(); } catch (e) { groups = []; }
+    }
+    var names = {};
+    (groups || []).forEach(function (g) {
+      var uuid = global.Api.attr(g, 'uuid');
+      if (uuid) names[uuid.toLowerCase()] = global.Api.attr(g, 'spn') || global.Api.attr(g, 'name');
+    });
+    pending.forEach(function (en) {
+      var known = names[global.Api.attr(en, 'entry_managed_by').toLowerCase()];
+      if (known) en.attrs.entry_managed_by = [known];
+    });
+  }
+
   Pages.groups = async function (root) {
     groupsState.page = 1;
     root.innerHTML = '<h1 class="page-title">' + esc(t('groups.title')) + '</h1>' + global.Ui.spinner();
     try {
       groupsState.groups = await global.Api.listGroups() || [];
+      await resolveManagers(groupsState.groups, groupsState.groups);
       renderGroups(root);
     } catch (err) {
       loadError(root, err, 'groups');
@@ -1752,6 +1779,7 @@
         // tolerate it: the page then simply offers no service accounts.
         global.Api.listServiceAccounts().catch(function () { return []; })
       ]);
+      await resolveManagers([results[0]], results[2] || []);
       renderGroupDetail(root, results[0], results[1] || [], results[2] || [], results[3] || []);
     } catch (err) {
       loadError(root, err, 'groups');
@@ -2402,6 +2430,7 @@
     root.innerHTML = '<h1 class="page-title">' + esc(t('svc.title')) + '</h1>' + global.Ui.spinner();
     try {
       var items = (await global.Api.listServiceAccounts()) || [];
+      await resolveManagers(items);
       items.sort(function (a, b) {
         return (global.Api.attr(a, 'name') || '').localeCompare(global.Api.attr(b, 'name') || '');
       });
@@ -2439,6 +2468,7 @@
     }
     try {
       var en = await global.Api.getServiceAccount(name);
+      await resolveManagers([en]);
       var tokens = (await global.Api.listApiTokens(name)) || [];
       var displayname = global.Api.attr(en, 'displayname') || '';
       var managedBy = global.Api.attr(en, 'entry_managed_by') || '';

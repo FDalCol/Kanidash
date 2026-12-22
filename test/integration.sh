@@ -73,7 +73,10 @@ until curl -fsS --cacert "$WORK/ca.pem" -o /dev/null "$ORIGIN/" 2>/dev/null || [
   sleep 2
 done
 [ $TRIES -lt 90 ] || { docker logs "$NAME" >&2 || true; die "server did not become ready"; }
-log "server is ready."
+VERSION=$(curl -fsS --cacert "$WORK/ca.pem" -D - -o /dev/null "$ORIGIN/" \
+  | tr -d '\r' | sed -n 's/^[Xx]-[Kk][Aa][Nn][Ii][Dd][Mm]-[Vv][Ee][Rr][Ss][Ii][Oo][Nn]: *//p' | head -n1)
+[ -n "$VERSION" ] || die "no X-KANIDM-VERSION response header"
+log "server is ready (Kanidm $VERSION)."
 
 # --- 3. Recover + REST login ------------------------------------------------------
 auth_step() {
@@ -213,8 +216,27 @@ api POST /v1/service_account "$(jq -nc --arg n "$SVC" \
   '{attrs:{name:[$n], displayname:["IT Service"], entry_managed_by:["idm_admins"]}}')" >/dev/null \
   || die "create service account failed"
 has_value "/v1/service_account/$SVC" name "$SVC" || die "verify service account failed"
-has_value "/v1/service_account/$SVC" entry_managed_by "idm_admins@localhost" \
-  || die "verify service account manager failed"
+# Kanidm 1.10 and 1.11 return the manager as "name@domain", 1.12 as the bare
+# UUID of the group. Each line must return exactly its own form, and the UUID
+# must be the one in the group list, which is where the UI looks up the name.
+MANAGER_UUID=$(api GET /v1/group \
+  | jq -er '.[] | select(.attrs.name[0] == "idm_admins") | .attrs.uuid[0]') \
+  || die "idm_admins is not in the group list"
+case "$VERSION" in
+  1.10.*|1.11.*) MANAGER=idm_admins@localhost ;;
+  *) MANAGER=$MANAGER_UUID ;;
+esac
+has_value "/v1/service_account/$SVC" entry_managed_by "$MANAGER" \
+  || die "verify service account manager failed (expected $MANAGER)"
+# The group form sends back what it shows: a name, or the UUID when the name
+# is not readable. Both must store the same manager.
+for sent in idm_admins "$MANAGER_UUID"; do
+  api PATCH "/v1/group/$GROUP" "$(jq -nc --arg m "$sent" \
+    '{attrs:{description:["managed by " + $m], entry_managed_by:[$m]}}')" >/dev/null \
+    || die "set group manager to $sent failed"
+  has_value "/v1/group/$GROUP" description "managed by $sent" || die "verify group description failed"
+  has_value "/v1/group/$GROUP" entry_managed_by "$MANAGER" || die "verify group manager $sent failed"
+done
 
 log "service account as a member of $GROUP…"
 api POST "/v1/group/$GROUP/_attr/member" "$(jq -nc --arg m "$SVC@localhost" '[$m]')" >/dev/null \

@@ -69,6 +69,10 @@
     return res(true);
   }
 
+  function isUuid(v) {
+    return typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.trim());
+  }
+
   function run(data, rules) {
     var errors = {};
     var ok = true;
@@ -82,6 +86,7 @@
 
   var Validation = {
     username: username,
+    isUuid: isUuid,
     displayName: displayName,
     email: email,
     isoDate: isoDate,
@@ -111,8 +116,10 @@
           return res(true);
         },
         entryManagedBy: function (v) {
-          // Optional; when present must be a valid group name.
-          if (typeof v !== 'string' || v.trim() === '') return res(true);
+          // Optional; when present must be a valid group name, or the UUID
+          // Kanidm 1.12 returns when its name is not readable (the server
+          // takes both, name_to_uuid in server/lib/src/server/mod.rs).
+          if (typeof v !== 'string' || v.trim() === '' || isUuid(v)) return res(true);
           var r = username(v);
           return r.ok ? res(true) : res(false, 'Managed-by must be a valid group name.');
         }
