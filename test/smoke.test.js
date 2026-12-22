@@ -1589,7 +1589,8 @@ async function main() {
         putDomainAttr: async (a, v) => { calls.domainAttrs.push([a, v]); return {}; },
         removeGroupMember: async () => null,
         // v1.1: apps / service accounts / domain fixtures
-        getDomain: async () => ({ attrs: { name: ['idm.example.test'], displayname: ['Example IdM'], domain_display_name: ['Example IdM'], domain_allow_account_recovery: ['false'] } }),
+        // REAL shape: Vec<ProtoEntry> with one entry (v1.rs domain_get).
+        getDomain: async () => [{ attrs: { name: ['domain_local'], domain_name: ['idm.example.test'], domain_display_name: ['Example IdM'], domain_allow_account_recovery: ['true'] } }],
         listOauth2Clients: async () => fakeClients,
         getOauth2Client: async (n) => fakeClients.find((c) => c.attrs.name[0] === n),
         getOauth2BasicSecret: async (n) => { calls.oauthSecret.push(n); return 'BASIC-SECRET-123'; },
@@ -2195,6 +2196,17 @@ async function main() {
       w.App.route();
       await sleep(30);
       assertIncludes(w.document.getElementById('view').innerHTML, 'Example IdM', 'domain display name in stat card');
+
+      const domainCards = async (entries) => {
+        w.Api.getDomain = async () => entries;
+        const root = w.document.createElement('div');
+        await w.Pages.dashboard(root);
+        return [...root.querySelectorAll('.stat-card')].map((c) => c.textContent).filter((x) => x.includes('Domain'));
+      };
+      const named = await domainCards([{ attrs: { name: ['domain_local'], domain_name: ['idm.example.test'] } }]);
+      assertEq(named.length, 1, 'no display name: card still there');
+      assertIncludes(named[0], 'idm.example.test', 'falls back to domain_name, never "domain_local"');
+      assertEq((await domainCards([])).length, 0, 'unreadable domain (200 []): card omitted');
       dom.window.close();
     });
 
@@ -2276,16 +2288,53 @@ async function main() {
       await sleep(30);
       const form = w2.document.querySelector('[data-domain-form]');
       assert(form, 'domain editor renders for domain_admins');
-      calls.domainAttrs.length = 0;
-      form.querySelector('[name=domainDisplayName]').value = 'Renamed IdM';
-      form.querySelector('[data-allow-recovery]').checked = true;
-      w2.document.querySelector('[data-domain-save]').click();
+      const nameInput = form.querySelector('[name=domainDisplayName]');
+      const recovery = form.querySelector('[data-allow-recovery]');
+      const save = async () => {
+        calls.domainAttrs.length = 0;
+        w2.document.querySelector('[data-domain-save]').click();
+        await sleep(30);
+      };
+      assertEq(nameInput.value, 'Example IdM', 'current display name prefilled');
+      assert(recovery.checked, 'current recovery flag shown');
+      await save();
+      assertEq(calls.domainAttrs.length, 0, 'nothing changed: nothing written');
+      nameInput.value = 'Only the name';
+      await save();
+      assertEq(JSON.stringify(calls.domainAttrs), '[["domain_display_name",["Only the name"]]]',
+        'renaming never touches account recovery');
+      recovery.checked = false;
+      await save();
+      assertEq(JSON.stringify(calls.domainAttrs), '[["domain_allow_account_recovery",["false"]]]', 'toggle alone');
+      nameInput.value = '';
+      await save();
+      assertEq(JSON.stringify(calls.domainAttrs), '[["domain_display_name",[]]]', 'cleared name purges the attribute');
+      const ev = new w2.Event('submit', { bubbles: true, cancelable: true });
+      form.dispatchEvent(ev);
+      assert(ev.defaultPrevented, 'no native submit (it would reload the page)');
       await sleep(30);
+      nameInput.value = 'Renamed IdM';
+      recovery.checked = true;
+      await save();
       assertEq(calls.domainAttrs.length, 2, 'two attr PUTs (name + toggle)');
       assertEq(calls.domainAttrs[0][0], 'domain_display_name', 'display-name attr');
       assertEq(calls.domainAttrs[0][1][0], 'Renamed IdM', 'display-name bare-array value');
       assertEq(calls.domainAttrs[1][0], 'domain_allow_account_recovery', 'recovery attr');
       assertEq(calls.domainAttrs[1][1][0], 'true', 'boolean serialized as "true" string');
+
+      const render = async (entries) => {
+        w2.Api.getDomain = async () => entries;
+        const root = w2.document.createElement('div');
+        await w2.Pages.settings(root);
+        return root;
+      };
+      const unset = await render([{ attrs: { domain_display_name: ['Example IdM'] } }]);
+      calls.domainAttrs.length = 0;
+      unset.querySelector('[data-domain-form]').dispatchEvent(new w2.Event('submit', { cancelable: true }));
+      await sleep(30);
+      assertEq(calls.domainAttrs.length, 0, 'unset flag equals off: not written');
+      assert(!(await render([])).querySelector('[data-domain-form]'), 'unreadable domain: no editor');
+      dom2.window.close();
     });
 
     await test('user detail: credential status card — types, labels, empty, 403-resilient', async () => {

@@ -53,6 +53,13 @@
     return roleDesc(name) || global.Api.attr(group, 'description') || '';
   }
 
+  // GET /v1/domain answers a LIST (https/v1.rs domain_get → Vec<ProtoEntry>)
+  // holding the single domain entry, or an empty list when the caller may
+  // not read it. Returns that entry, or null.
+  function domainEntry(list) {
+    return (Array.isArray(list) ? list[0] : list) || null;
+  }
+
   var PAGE_SIZE = 15;
 
   var Pages = {};
@@ -79,9 +86,11 @@
       // read domain info; the dashboard must still render without it.
       var domainLabel = '';
       try {
-        var dom = await global.Api.getDomain();
-        domainLabel = global.Api.attr(dom, 'displayname') ||
-          global.Api.attr(dom, 'name') || global.Api.attr(dom, 'domain_name') || '';
+        // The entry's `name` is always the constant "domain_local", so it is
+        // never a useful label (migration_data/dl14/system_config.rs).
+        var dom = domainEntry(await global.Api.getDomain());
+        domainLabel = global.Api.attr(dom, 'domain_display_name') ||
+          global.Api.attr(dom, 'domain_name') || '';
       } catch (e) { domainLabel = ''; }
 
       // Service accounts — GET /v1/service_account. Tolerant like the
@@ -3138,9 +3147,12 @@
     // bare Vec<String>, booleans as "true"/"false").
     if (global.Store.canDomainAdmin && global.Store.canDomainAdmin()) {
       try {
-        var dom = await global.Api.getDomain();
+        var dom = domainEntry(await global.Api.getDomain());
+        // Without the current values a save could overwrite them blindly.
+        if (!dom) return;
         var curName = global.Api.attr(dom, 'domain_display_name') || '';
-        var curRecovery = String(global.Api.attr(dom, 'domain_allow_account_recovery') || '');
+        // An unset flag means "off" upstream (server/mod.rs unwrap_or_default).
+        var curRecovery = String(global.Api.attr(dom, 'domain_allow_account_recovery') || 'false');
         var domCard = card(t('settings.domain.title'),
           '<form data-domain-form novalidate>' +
           global.Ui.fieldHtml({ name: 'domainDisplayName', label: t('settings.domain.displayName'), value: curName }) +
@@ -3151,16 +3163,26 @@
           '</form>');
         root.insertAdjacentHTML('beforeend', domCard);
 
-        root.querySelector('[data-domain-save]').addEventListener('click', async function () {
-          var dForm = root.querySelector('[data-domain-form]');
+        var dForm = root.querySelector('[data-domain-form]');
+        // 'submit' covers both the button and Enter; without preventDefault
+        // the browser submits the form natively and reloads the page.
+        dForm.addEventListener('submit', async function (ev) {
+          ev.preventDefault();
           var newName = dForm.querySelector('[name=domainDisplayName]').value.trim();
           var newRecovery = dForm.querySelector('[data-allow-recovery]').checked ? 'true' : 'false';
           var check = global.Validation.domainSettingsForm({ domainDisplayName: newName });
           if (!check.ok) { global.Ui.showFieldErrors(dForm, check.errors); return; }
           try {
-            if (newName !== curName) await global.Api.putDomainAttr('domain_display_name', [newName]);
-            if (newRecovery !== curRecovery) await global.Api.putDomainAttr('domain_allow_account_recovery', [newRecovery]);
-            curName = newName; curRecovery = newRecovery;
+            // Only what changed is written. An empty array purges the name,
+            // which brings back the server default.
+            if (newName !== curName) {
+              await global.Api.putDomainAttr('domain_display_name', newName ? [newName] : []);
+              curName = newName;
+            }
+            if (newRecovery !== curRecovery) {
+              await global.Api.putDomainAttr('domain_allow_account_recovery', [newRecovery]);
+              curRecovery = newRecovery;
+            }
             global.Ui.toast(t('settings.domain.saved'), 'success');
           } catch (err) {
             global.Ui.handleError(err, 'domain');

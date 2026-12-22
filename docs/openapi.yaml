@@ -811,8 +811,8 @@ paths:
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       responses:
         "200":
-          description: Domain entry
-          content: { application/json: { schema: { $ref: "#/components/schemas/Entry" } } }
+          description: List holding the single domain entry (empty if not readable)
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Entry" } } } }
 
 components:
   securitySchemes:
