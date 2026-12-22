@@ -395,17 +395,24 @@
     opts = opts || {};
     var max = 0;
     for (var i = 0; i < items.length; i++) if (items[i].count > max) max = items[i].count;
-    var out = '<div class="chart chart-barlist"><ol class="bar-list" aria-label="' +
+    // role="list": keeps list semantics once CSS removes the markers
+    // (Safari drops them for list-style: none). The SVG width/height and
+    // the track's currentColor fill are attributes so the chart stays
+    // usable even before css/styles.css loads; CSS refines both.
+    var out = '<div class="chart chart-barlist"><ol class="bar-list" role="list" aria-label="' +
       esc(opts.label || 'bar chart') + '">';
     for (i = 0; i < items.length; i++) {
       var it = items[i];
       var pct = max > 0 ? (it.count / max) * 100 : 0;
       if (it.count > 0 && pct < 1.5) pct = 1.5;
       var color = it.color || CHART_COLORS[i % CHART_COLORS.length];
+      // The space between name and count is ignored by the flex layout
+      // but keeps them apart in plain text / without CSS.
       var row = '<span class="bar-head"><span class="bar-name" title="' + esc(it.label) + '">' +
-        esc(it.label) + '</span><span class="bar-count">' + esc(String(it.count)) + '</span></span>' +
-        '<svg class="bar-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
-        '<rect class="bar-bg" x="0" y="0" width="100" height="10"/>' +
+        esc(it.label) + '</span> <span class="bar-count">' + esc(String(it.count)) + '</span></span>' +
+        '<svg class="bar-track" width="100%" height="7" viewBox="0 0 100 10" preserveAspectRatio="none"' +
+        ' aria-hidden="true" focusable="false">' +
+        '<rect class="bar-bg" x="0" y="0" width="100" height="10" fill="currentColor" fill-opacity="0.15"/>' +
         '<rect x="0" y="0" width="' + pct.toFixed(2) + '" height="10" fill="' + esc(color) + '"/></svg>';
       out += '<li>' + (it.href
         ? '<a class="bar-row" href="' + esc(it.href) + '">' + row + '</a>'

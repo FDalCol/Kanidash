@@ -1481,6 +1481,15 @@ async function main() {
       assertEq(fills[1], '50.00', 'others proportional to the largest');
       assertEq(chart.querySelector('ol.bar-list').getAttribute('aria-label'), 'Direct members per group (top 8)',
         'list has an accessible name');
+      assertEq(chart.querySelector('ol.bar-list').getAttribute('role'), 'list',
+        'still announced as a list once CSS removes the numbering');
+      assertEq(head.textContent, 'a&b <x> 20', 'name and count are separate words for assistive tech');
+      // The look lives in css/ only: every class used has a rule there.
+      const css = readFile('css/styles.css');
+      for (const cls of ['chart-barlist', 'bar-list', 'bar-row', 'bar-head', 'bar-name', 'bar-count', 'bar-track', 'bar-bg']) {
+        assert(chart.querySelector('.' + cls) && css.includes('.' + cls + ' {'), cls + ' is used and styled');
+      }
+      assert(/\.bar-bg \{ fill: var\(--border\)/.test(css), 'track colour follows the light/dark theme');
       const links = Array.from(chart.querySelectorAll('a.bar-row'));
       assertEq(links.length, 8, 'one link per bar');
       assertEq(links[0].getAttribute('href'), '#/groups/a%26b%20%3Cx%3E', 'link escaped + URI-encoded');
