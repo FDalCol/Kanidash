@@ -219,6 +219,15 @@
     // (dl14/dl15 access.rs + groups.rs).
     canDomainAdmin: function () {
       return Store.hasAnyRole(['domain_admins']);
+    },
+    // POSIX extension of persons/groups and SSH public keys:
+    // idm_unix_admins is the receiver of idm_acp_account_unix_extend,
+    // idm_acp_group_unix_manage and idm_acp_hp_group_unix_manage
+    // (dl14/dl15 access.rs :1283/:1252/:1159). idm_admins is a default
+    // MEMBER of idm_unix_admins (dl14/groups.rs:280), so it reaches this
+    // gate through the indirect memberof — it is not listed here itself.
+    canManageUnix: function () {
+      return Store.hasAnyRole(['idm_unix_admins']);
     }
   };
 

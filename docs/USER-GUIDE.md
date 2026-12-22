@@ -134,6 +134,31 @@ add-to-group also needs group-member rights.
   in Settings (`domain_admins`).
 - **Impersonate** — points at the audited CLI; no silent in-UI
   impersonation.
+- **POSIX account** (`idm_unix_admins`) — status, GID number, login
+  shell. **Enable POSIX** calls `POST /v1/person/{id}/_unix`. Leave the
+  GID empty and the server derives one from the UUID. It **cannot be
+  undone** from Shenasa: Kanidm has no API to remove the extension, so
+  there is no Disable button and the dialog warns you first. **Edit
+  POSIX** sends only the fields you changed. An empty field keeps the
+  current value, because Kanidm has no API to clear it. Accepted GIDs:
+  1000–60000, 60578–61183, 65520–65533, 65536–2147483647. The shell must
+  be an absolute, lowercase path (the server lowercases it).
+- **SSH public keys** (`idm_unix_admins`) — the keys stored on the
+  account, by tag. **Add SSH key** takes a tag (e.g. `laptop`) and one
+  OpenSSH public-key line (the `.pub` file). A tag that already exists is
+  refused, because Kanidm would silently ignore the new key. A pasted
+  private key is refused and wiped from the form, and never sent.
+  **Delete** removes the key by its tag. Kanidm stores keys whether or
+  not POSIX is enabled (`ssh_publickey` is an optional attribute of every
+  person).
+- Without `idm_unix_admins` both cards are read-only. The **POSIX
+  account** card appears when the server returned any POSIX data to you:
+  the `posixaccount` class, a GID or a login shell. The class alone is
+  enough, and then the card shows **Enabled** with the GID and shell as
+  "—", because they are not visible to you. The **SSH public keys** card
+  appears when at least one key was returned. The server releases these
+  attributes only to callers whose ACPs cover them, so a missing card
+  does **not** mean "not enabled", and a "—" does **not** mean "no GID".
 
 ### 3.4 Groups (`#/groups`)
 
@@ -155,6 +180,14 @@ Members (persons and nested groups), add/remove, managed-by,
 description, capability text. `idm_*` membership is `idm_admins` only;
 system groups are `idm_access_control_admins`. Ordinary groups are
 `idm_group_admins`.
+
+**GID number** (`idm_unix_admins`): **Enable POSIX** calls
+`POST /v1/group/{id}/_unix`, with an optional GID (server-derived when
+empty). The same one-way warning and GID ranges as for persons apply.
+Once enabled, the button becomes **Edit POSIX**. Without the role, the
+row is read-only and appears when the server returned the `posixgroup`
+class or a GID. With the class alone, the GID shows as "—", which means
+"not visible to you", not "no GID".
 
 ### 3.6 Apps (`#/apps`) — summary
 
@@ -304,6 +337,7 @@ additive). Shenasa’s gates match these.
 | `idm_recycle_bin_admins` | List/revive recycle bin | `idm_admins` |
 | `idm_oauth2_admins` | OAuth2/OIDC clients | `idm_admins` |
 | `idm_service_account_admins` | Service accounts and API tokens | `idm_admins` |
+| `idm_unix_admins` | POSIX extension of persons and groups, SSH public keys. `idm_admins` is a member by default | `idm_admins` |
 | `domain_admins` | Domain display name + recovery toggle. `idm_admins` is **not** nested here | system / `system_admins` |
 | `idm_schema_admins`, `idm_high_privilege`, … | System/schema | `idm_access_control_admins` |
 
@@ -361,6 +395,7 @@ HTTP 403 on a write?
     ├─ Recycle bin?              → idm_recycle_bin_admins
     ├─ OAuth2 clients?           → idm_oauth2_admins
     ├─ Service accounts / tokens?→ idm_service_account_admins
+    ├─ POSIX / SSH keys?         → idm_unix_admins
     └─ Domain settings?          → domain_admins
 ```
 

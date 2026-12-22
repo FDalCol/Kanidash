@@ -4,6 +4,88 @@ All notable changes to Shenasa are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **POSIX account card** (user page, gated to `idm_unix_admins` via the
+  new `Store.canManageUnix()`): status, GID number and login shell, plus
+  an **Enable POSIX / Edit POSIX** dialog backed by
+  `POST /v1/person/{id}/_unix` (`person_id_unix_post`,
+  `server/core/src/https/v1.rs:2011`). Body `AccountUnixExtend
+  { gidnumber?: u32, shell?: string }` with `deny_unknown_fields`
+  (`proto/src/v1/unix.rs`); only the fields that changed are sent. The
+  server always adds the `posixaccount` class and touches gidnumber/shell
+  only when present (`handle_idmaccountunixextend`,
+  `server/core/src/actors/v1_write.rs`); with no GID on first enable it
+  derives one from the UUID (`apply_gidnumber`,
+  `server/lib/src/plugins/gidnumber.rs`).
+- **GID row on the group page** with the same Enable / Edit dialog, backed
+  by `POST /v1/group/{id}/_unix` (`group_id_unix_post`, `v1.rs:2437`;
+  `GroupUnixExtend { gidnumber?: u32 }`, `handle_idmgroupunixextend`).
+- **SSH public keys card** (user page, `idm_unix_admins`): list, add and
+  remove, backed by `POST /v1/person/{id}/_ssh_pubkeys` (bare JSON tuple
+  `["tag", "key"]`, `person_id_ssh_pubkeys_post`, `v1.rs:1660`) and
+  `DELETE /v1/person/{id}/_ssh_pubkeys/{tag}` (tag
+  `encodeURIComponent`-encoded, `person_id_ssh_pubkeys_tag_delete`,
+  `v1.rs:1793`). Keys are read from `ssh_publickey` on the person entry
+  the page already loads — each value is `"tag: key"`
+  (`to_proto_string_clone_iter`, `server/lib/src/valueset/ssh.rs:164`),
+  split on the first `": "`. `GET …/_ssh_pubkeys` is deliberately not
+  used: it drops the tags (`as_sshpubkey_string_iter`, `ssh.rs:228`), and
+  without the tag the DELETE cannot be addressed. The entry is reloaded
+  after every add/remove so the card always shows server truth.
+- Client-side validation: GID within the server's accepted ranges
+  (1000–60000, 60578–61183, 65520–65533, 65536–2147483647 —
+  `gidnumber.rs`; the last is the union of three contiguous upstream
+  ranges, including the nspawn range the server accepts without
+  advertising it), absolute lowercase login shell (`loginshell` is iutf8,
+  which the server lowercases — `Value::new_iutf8`,
+  `server/lib/src/value.rs`), single-line SSH tag without `:` `/` `\`,
+  and a one-line OpenSSH public key of one of the eight plain types the
+  server's parser knows. Kanidm's Cargo.lock pins sshkey-attest 0.6.1-dev,
+  whose `proto::PublicKey` re-exports sshkeys 0.3.4 (`src/proto.rs:6`).
+  The types are `ssh-ed25519`, `ssh-rsa`, `ssh-dss`,
+  `ecdsa-sha2-nistp256/384/521`, `sk-ssh-ed25519@openssh.com` and
+  `sk-ecdsa-sha2-nistp256@openssh.com` (`KeyType::from_name`,
+  `src/keytype.rs:68-187`). OpenSSH **certificates** (`*-cert-v01@openssh.com`)
+  are refused with their own message, because `PublicKey::from_string`
+  (`src/pubkey.rs:274`) reads them with the plain-key layout
+  (`from_reader`, `pubkey.rs:364`). Multi-line input is refused, because
+  `from_string` silently keeps only the first line (`pubkey.rs:276`).
+- `error.403.unix` and a `'unix'` context in `Ui.handleError`, on the
+  model of the existing tier messages. Read-only sessions keep the
+  existing `error.403.readonly` path.
+- 9 new self-tests (80/80): role gate, URL/method/body of the four calls,
+  `"tag: key"` parsing, validators (pure logic, no jsdom), and DOM tests
+  of both pages with and without the role.
+
+### Security
+
+- A pasted **private** key (OpenSSH/PEM `PRIVATE KEY-----`, PuTTY
+  `PuTTY-User-Key-File-`) is refused before any request and wiped from
+  the form.
+
+### Notes (upstream behaviour the UI is honest about)
+
+- **No "Disable POSIX" control**: Kanidm 1.10/1.11 expose no route that
+  removes the extension. The first Enable shows an explicit warning.
+- **Duplicate SSH tags** are blocked client-side: the server silently
+  ignores a key whose tag already exists, without an error
+  (`ValueSetSshKey::insert_checked`, `ssh.rs:84`).
+- **Absent is not "not enabled"**: gidnumber, loginshell and
+  ssh_publickey are only released to callers whose ACPs cover them. The
+  cards are always shown to `idm_unix_admins`; other callers see them
+  read-only, and only when the server returned the data.
+- Role mapping: `idm_unix_admins` is the receiver of
+  `idm_acp_account_unix_extend` (`:1283`), `idm_acp_group_unix_manage`
+  (`:1252`) and `idm_acp_hp_group_unix_manage` (`:1159`) in
+  `server/lib/src/migration_data/dl14/access.rs` (v1.10.5; same lines in
+  dl14 and dl15 of v1.11.0). `idm_admins` is a default member
+  (`dl14/groups.rs:280`) and therefore passes the gate through the
+  indirect `memberof`. Everything above is identical in v1.10.5 and
+  v1.11.0.
+
 ## [1.3.0] - 2026-08-17
 
 Public tag after v1.1.0. Ships the roadmap's **v1.2 "Operations at scale"**

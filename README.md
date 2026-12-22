@@ -84,6 +84,13 @@ Notes:
   status card** (v1.3): live credential types/labels/UUID from
   `_credential/_status`, permission-aware; **account-recovery card** linking
   Kanidm's self-service flow honestly (no fake admin email-send).
+  **POSIX account** and **SSH public keys** cards (`idm_unix_admins`):
+  enable/edit the POSIX extension (GID, login shell) and list/add/remove
+  tagged SSH keys. Duplicate tags and pasted private keys are refused
+  client-side. There is no Disable button, because Kanidm has no API to
+  remove the extension. Without the role the cards are read-only and appear
+  only when the server returned data. The `posixaccount` class alone is
+  enough, and the GID then shows as "—" (not visible to you, not "no GID").
 - **Settings**: connection + theme + idle sign-out, live server-version
   compatibility (`X-KANIDM-VERSION`), the **domain editor** (v1.3,
   `domain_admins`: display name + account-recovery toggle), optional
@@ -93,8 +100,11 @@ Notes:
   **membership CSV import with dry-run adds/removes/conflicts report** and a
   canonical JSON export (v1.3); per-group capability descriptions (built-in
   `idm_*` roles annotated from the server's builtin ACPs, custom groups from
-  their description attribute, editable in the group dialog). Permission
-  denials explain Kanidm's tiered rules (see below).
+  their description attribute, editable in the group dialog); a **GID
+  row** to enable/edit the group's POSIX extension (`idm_unix_admins`;
+  read-only for others when the server returned the `posixgroup` class or
+  a GID, with "—" if only the class is visible).
+  Permission denials explain Kanidm's tiered rules (see below).
 - **Apps (OAuth2/OIDC clients)** (`idm_oauth2_admins`): public (PKCE) vs
   basic (confidential) clients. Create fields are the same either way —
   Kanidm never accepts a secret on create; it generates one. After save,
@@ -146,6 +156,9 @@ Verified against the Kanidm 1.10 builtin access-control profiles
   `idm_recycle_bin_admins`, `idm_oauth2_admins`, …) are managed by
   **`idm_access_control_admins` / system admins** — not by `idm_admins`.
 - The **recycle bin** requires its own role: **`idm_recycle_bin_admins`**.
+- **POSIX attributes and SSH public keys** require **`idm_unix_admins`**
+  (builtin ACPs `idm_acp_account_unix_extend`, `idm_acp_group_unix_manage`
+  and `idm_acp_hp_group_unix_manage`). `idm_admins` is a member by default.
 - **Security**: strict CSP, hardened headers (HSTS, nosniff, frame deny,
   referrer/permissions policy), all user content HTML-escaped (XSS-safe),
   PKCE-only public client, no secrets in the browser, TLS end-to-end.

@@ -37,6 +37,8 @@ tags:
   - name: groups
   - name: credentials
   - name: self
+  - name: unix
+    description: POSIX extension and SSH public keys (idm_unix_admins)
 
 paths:
   /ui/oauth2:
@@ -205,6 +207,69 @@ paths:
         "200": { description: "CUIntentToken JSON: { token, expiry_time }" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/person/{id}/_unix:
+    post:
+      tags: [unix]
+      summary: Enable / update the POSIX extension of a person
+      description: >-
+        person_id_unix_post (server/core/src/https/v1.rs:2011). Always adds
+        the posixaccount class; gidnumber and shell are changed only when
+        present. Without gidnumber on first enable the server derives one
+        from the UUID. There is NO route that removes the extension.
+        Requires idm_unix_admins (idm_acp_account_unix_extend).
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/entryId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountUnixExtend" }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/person/{id}/_ssh_pubkeys:
+    post:
+      tags: [unix]
+      summary: Add an SSH public key under a tag
+      description: >-
+        person_id_ssh_pubkeys_post (v1.rs:1660). The body is a BARE JSON
+        tuple [tag, key]. A tag that already exists is silently ignored
+        (ValueSetSshKey::insert_checked) — Shenasa blocks duplicates
+        client-side. Shenasa reads keys from the person entry's
+        ssh_publickey values ("tag: key"), not from the GET on this path,
+        which drops the tags.
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/entryId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 2
+              maxItems: 2
+              items: { type: string }
+              example: ["laptop", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… jane@laptop"]
+      responses:
+        "200": { description: Added (or silently ignored if the tag exists) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/person/{id}/_ssh_pubkeys/{tag}:
+    delete:
+      tags: [unix]
+      summary: Remove the SSH public key with this tag (no body)
+      description: person_id_ssh_pubkeys_tag_delete (v1.rs:1793). The tag is percent-encoded in the path.
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/entryId" }
+        - { name: tag, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v1/group:
     get:
       tags: [groups]
@@ -287,6 +352,30 @@ paths:
             schema: { type: array, items: { type: string } }
       responses:
         "200": { description: Members removed }
+
+  /v1/group/{id}/_unix:
+    post:
+      tags: [unix]
+      summary: Enable / update the POSIX extension of a group
+      description: >-
+        group_id_unix_post (v1.rs:2437). Always adds the posixgroup class;
+        gidnumber is changed only when present (server-derived from the UUID
+        otherwise). No route removes the extension. Requires idm_unix_admins
+        (idm_acp_group_unix_manage / idm_acp_hp_group_unix_manage).
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/entryId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gidnumber: { type: integer, format: int64, minimum: 1000, maximum: 2147483647 }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/self:
     get:
@@ -763,6 +852,16 @@ components:
           mail: [jane@example.com]
           uuid: ["b1f6…"]
           memberof: ["idm_people_admins@idm.example.com"]
+    AccountUnixExtend:
+      type: object
+      additionalProperties: false
+      description: >-
+        proto/src/v1/unix.rs (deny_unknown_fields). Accepted GID ranges
+        (server/lib/src/plugins/gidnumber.rs): 1000–60000, 60578–61183,
+        65520–65533, 65536–2147483647.
+      properties:
+        gidnumber: { type: integer, format: int64, minimum: 1000, maximum: 2147483647 }
+        shell: { type: string, example: /bin/bash, description: "Stored as loginshell (lowercased by the server)" }
     TokenResponse:
       type: object
       properties:

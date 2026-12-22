@@ -174,6 +174,7 @@
           : context === 'oauth2' ? t('error.403.oauth2')
           : context === 'svcaccounts' ? t('error.403.svcaccounts')
           : context === 'domain' ? t('error.403.domain')
+          : context === 'unix' ? t('error.403.unix')
           : t('error.403');
         // A read-only (privilege-capable, not yet stepped-up) session is
         // denied EVERY write before roles are checked — if that's our

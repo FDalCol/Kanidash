@@ -887,6 +887,180 @@
     }).join('');
   }
 
+  // ---- POSIX extension & SSH public keys -----------------------------------
+  // Endpoints and semantics: see the POSIX block in api.js. Visibility
+  // rule: gidnumber/loginshell/ssh_publickey are only RELEASED to callers
+  // whose ACPs cover them (idm_acp_account_unix_extend & co. for
+  // idm_unix_admins, self-read, idm_unix_authentication_read), so for
+  // everyone else an absent attribute does NOT mean "not enabled". The
+  // cards are therefore always shown to idm_unix_admins, and to other
+  // callers only — read-only — when the server actually returned data.
+  // There is deliberately no "Disable POSIX" control: no route removes it.
+  function posixState(entry, posixClass) {
+    var gid = global.Api.attr(entry, 'gidnumber');
+    var shell = global.Api.attr(entry, 'loginshell');
+    return {
+      enabled: global.Api.hasClass(entry, posixClass) || gid != null,
+      gid: gid != null ? String(gid) : '',
+      shell: shell != null ? String(shell) : ''
+    };
+  }
+
+  function posixBadge(st) {
+    return st.enabled ? global.Ui.badge(t('unix.enabled'), 'ok') : global.Ui.badge(t('unix.notEnabled'), 'muted');
+  }
+
+  function posixAccountCard(person, canUnix) {
+    var st = posixState(person, 'posixaccount');
+    if (!canUnix && !st.enabled && !st.shell) return '';
+    var rows =
+      '<div class="kv"><span class="kv-k">' + esc(t('unix.status')) + '</span><span class="kv-v" data-unix-status>' + posixBadge(st) + '</span></div>' +
+      '<div class="kv"><span class="kv-k">' + esc(t('unix.gid')) + '</span><span class="kv-v mono" data-unix-gid>' + esc(st.gid || '—') + '</span></div>' +
+      '<div class="kv"><span class="kv-k">' + esc(t('unix.shell')) + '</span><span class="kv-v mono">' + esc(st.shell || '—') + '</span></div>';
+    var foot = canUnix
+      ? '<div class="btn-row"><button class="btn" data-unix-edit>' + esc(st.enabled ? t('unix.edit') : t('unix.enable')) + '</button></div>'
+      : '<p class="muted" data-unix-readonly>' + esc(t('unix.readonly')) + '</p>';
+    return card(t('unix.title'), rows + foot);
+  }
+
+  function sshKeysCard(person, canUnix) {
+    var keys = global.Api.sshKeys(person);
+    if (!canUnix && !keys.length) return '';
+    var list = keys.length
+      ? keys.map(function (k) {
+          return '<div class="kv" data-ssh-row><span class="kv-k">' + esc(k.tag || t('ssh.untagged')) + '</span>' +
+            '<span class="kv-v"><code class="mono break-all">' + esc(k.key) + '</code>' +
+            (canUnix && k.tag
+              ? ' <button class="btn btn-sm btn-danger" data-ssh-remove="' + esc(k.tag) + '">' + esc(t('common.delete')) + '</button>'
+              : '') +
+            '</span></div>';
+        }).join('')
+      : '<p class="muted">' + esc(t('ssh.none')) + '</p>';
+    var foot = canUnix
+      ? '<div class="btn-row"><button class="btn" data-ssh-add>' + esc(t('ssh.add')) + '</button></div>'
+      : '<p class="muted" data-ssh-readonly>' + esc(t('ssh.readonly')) + '</p>';
+    return card(t('ssh.title'), list + foot);
+  }
+
+  // Group page: one kv row (GID / status) plus the Enable/Edit button.
+  function groupPosixRow(group, canUnix) {
+    var st = posixState(group, 'posixgroup');
+    if (!canUnix && !st.enabled) return '';
+    return '<div class="kv"><span class="kv-k">' + esc(t('unix.gid')) + '</span><span class="kv-v" data-unix-status>' +
+      (st.enabled ? '<span class="mono">' + esc(st.gid || '—') + '</span>' : posixBadge(st)) +
+      (canUnix
+        ? ' <button class="btn btn-sm" data-unix-edit>' + esc(st.enabled ? t('unix.edit') : t('unix.enable')) + '</button>'
+        : '') +
+      '</span></div>';
+  }
+
+  // Shared Enable/Edit dialog. kind = 'person' (gid + shell) | 'group' (gid).
+  // Only CHANGED fields are sent: the server purges-then-sets every field
+  // present, and it has no way to clear one, so an empty input = keep.
+  function unixModal(root, kind, entry) {
+    var isPerson = kind === 'person';
+    var name = global.Api.attr(entry, 'name') || '';
+    var st = posixState(entry, isPerson ? 'posixaccount' : 'posixgroup');
+    var body = '<form data-unix-form novalidate>' +
+      (st.enabled ? '' : '<p data-unix-warn><span class="badge badge-warn">!</span> ' + esc(t('unix.enable.warn')) + '</p>') +
+      global.Ui.fieldHtml({ name: 'gidnumber', label: t('unix.gid'), value: st.gid, help: st.enabled ? t('unix.gid.help.edit') : t('unix.gid.help.enable') }) +
+      (isPerson ? global.Ui.fieldHtml({ name: 'shell', label: t('unix.shell'), value: st.shell, placeholder: '/bin/bash', help: t('unix.shell.help') }) : '') +
+      '</form>';
+    var foot = '<button class="btn" data-cancel>' + esc(t('common.cancel')) + '</button>' +
+      '<button class="btn btn-primary" data-submit>' + esc(st.enabled ? t('common.save') : t('unix.enable')) + '</button>';
+    global.Ui.openModal({
+      title: t(st.enabled ? 'unix.edit.title' : 'unix.enable.title', { name: name }),
+      body: body,
+      footer: foot,
+      onMount: function (el, close) {
+        var form = el.querySelector('[data-unix-form]');
+        var submit = el.querySelector('[data-submit]');
+        el.querySelector('[data-cancel]').addEventListener('click', close);
+        // Enter in the single-field group form must not navigate.
+        form.addEventListener('submit', function (e) { e.preventDefault(); submit.click(); });
+        submit.addEventListener('click', async function () {
+          var data = { gidnumber: form.querySelector('[name=gidnumber]').value.trim() };
+          if (isPerson) data.shell = form.querySelector('[name=shell]').value.trim();
+          var result = isPerson ? global.Validation.unixAccountForm(data) : global.Validation.unixGroupForm(data);
+          if (!result.ok) {
+            global.Ui.showFieldErrors(el, result.errors);
+            return;
+          }
+          var payload = {};
+          if (data.gidnumber !== '' && data.gidnumber !== st.gid) payload.gidnumber = Number(data.gidnumber);
+          if (isPerson && data.shell !== '' && data.shell !== st.shell) payload.shell = data.shell;
+          if (st.enabled && payload.gidnumber == null && payload.shell == null) {
+            close();
+            global.Ui.toast(t('unix.nochange'), 'info');
+            return;
+          }
+          try {
+            if (isPerson) await global.Api.extendPersonUnix(name, payload);
+            else await global.Api.extendGroupUnix(name, payload);
+            close();
+            global.Ui.toast(t('common.saved'), 'success');
+            if (isPerson) Pages.userDetail(root, name);
+            else Pages.groupDetail(root, name);
+          } catch (err) {
+            global.Ui.handleError(err, 'unix');
+          }
+        });
+      }
+    });
+  }
+
+  function sshKeyModal(root, person) {
+    var name = global.Api.attr(person, 'name') || '';
+    var existingTags = global.Api.sshKeys(person)
+      .map(function (k) { return k.tag; })
+      .filter(function (tag) { return !!tag; });
+    var body = '<form data-ssh-form novalidate>' +
+      global.Ui.fieldHtml({ name: 'tag', label: t('ssh.field.tag'), required: true, help: t('ssh.field.tag.help') }) +
+      global.Ui.fieldHtml({
+        name: 'key', label: t('ssh.field.key'), required: true, help: t('ssh.field.key.help'),
+        input: '<textarea class="input" name="key" rows="4" spellcheck="false" autocomplete="off" aria-required="true"></textarea>'
+      }) +
+      '</form>';
+    var foot = '<button class="btn" data-cancel>' + esc(t('common.cancel')) + '</button>' +
+      '<button class="btn btn-primary" data-submit>' + esc(t('ssh.add')) + '</button>';
+    global.Ui.openModal({
+      title: t('ssh.add.title', { name: name }),
+      body: body,
+      footer: foot,
+      wide: true,
+      onMount: function (el, close) {
+        var form = el.querySelector('[data-ssh-form]');
+        var submit = el.querySelector('[data-submit]');
+        el.querySelector('[data-cancel]').addEventListener('click', close);
+        form.addEventListener('submit', function (e) { e.preventDefault(); submit.click(); });
+        submit.addEventListener('click', async function () {
+          var keyInput = form.querySelector('[name=key]');
+          var data = {
+            tag: form.querySelector('[name=tag]').value.trim(),
+            key: keyInput.value.trim().replace(/[ \t]+/g, ' ')
+          };
+          var result = global.Validation.sshKeyForm(data, existingTags);
+          if (!result.ok) {
+            // Never keep a pasted private key on screen.
+            if (global.Validation.looksLikePrivateKey(data.key)) {
+              keyInput.value = '';
+            }
+            global.Ui.showFieldErrors(el, result.errors);
+            return;
+          }
+          try {
+            await global.Api.addSshPublicKey(name, data.tag, data.key);
+            close();
+            global.Ui.toast(t('ssh.added'), 'success');
+            Pages.userDetail(root, name);
+          } catch (err) {
+            global.Ui.handleError(err, 'unix');
+          }
+        });
+      }
+    });
+  }
+
   function renderUserDetail(root, person, groups, credStatus) {
     var name = global.Api.attr(person, 'name') || '';
     var displayname = global.Api.attr(person, 'displayname') || '';
@@ -902,6 +1076,7 @@
     var canPii = global.Store.canReadPii();
     var canReset = global.Store.canResetAnyPassword();
     var canImpersonate = global.Store.canImpersonate();
+    var canUnix = global.Store.canManageUnix();
 
     var groupNames = groups.map(function (g) { return global.Api.attr(g, 'name') || ''; })
       .filter(function (n) { return !!n; }).sort();
@@ -972,11 +1147,34 @@
 
     root.innerHTML = '<p><a class="link" href="#/users">← ' + esc(t('common.back')) + '</a></p>' +
       title + '<div class="grid-2">' + infoCard + securityCard + '</div>' + groupsCard +
+      posixAccountCard(person, canUnix) + sshKeysCard(person, canUnix) +
       (credsCard || '') + recoveryCard;
 
     // Wire
     var editBtn = root.querySelector('[data-edit-user]');
     if (editBtn) editBtn.addEventListener('click', function () { userFormModal(root, person); });
+
+    var unixBtn = root.querySelector('[data-unix-edit]');
+    if (unixBtn) unixBtn.addEventListener('click', function () { unixModal(root, 'person', person); });
+    var sshAddBtn = root.querySelector('[data-ssh-add]');
+    if (sshAddBtn) sshAddBtn.addEventListener('click', function () { sshKeyModal(root, person); });
+    var sshRemove = root.querySelectorAll('[data-ssh-remove]');
+    for (var s = 0; s < sshRemove.length; s++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var tag = btn.getAttribute('data-ssh-remove');
+          global.Ui.confirmDialog(t('ssh.remove.confirm', { tag: tag, name: name }), async function () {
+            try {
+              await global.Api.deleteSshPublicKey(name, tag);
+              global.Ui.toast(t('ssh.removed'), 'success');
+              Pages.userDetail(root, name);
+            } catch (err) {
+              global.Ui.handleError(err, 'unix');
+            }
+          }, { danger: true, confirmLabel: t('common.delete') });
+        });
+      })(sshRemove[s]);
+    }
     var delBtn = root.querySelector('[data-delete-user]');
     if (delBtn) delBtn.addEventListener('click', function () {
       global.Ui.confirmDialog(t('users.delete.confirm', { name: name }), async function () {
@@ -1498,6 +1696,7 @@
     // Group SELF (edit/delete) needs idm_group_admins; MEMBERSHIP changes
     // additionally allow idm_admins (entry-manager of the idm_* groups).
     var canEditMembers = global.Store.canEditGroupMembers();
+    var canUnix = global.Store.canManageUnix();
 
     var groupSet = {};
     for (var i = 0; i < allGroups.length; i++) {
@@ -1563,6 +1762,7 @@
       <div class="kv"><span class="kv-k">${esc(t('group.detail.description'))}</span><span class="kv-v">${esc(global.Api.attr(group, 'description') || '—')}</span></div>
       ${capability ? '<div class="kv"><span class="kv-k">' + esc(t('group.detail.capabilities')) + '</span><span class="kv-v">' + esc(capability) + '</span></div>' : ''}
       <div class="kv"><span class="kv-k">${esc(t('group.detail.managedBy'))}</span><span class="kv-v">${esc(managedBy || '—')}</span></div>
+      ${groupPosixRow(group, canUnix)}
       <div class="kv"><span class="kv-k">${esc(t('group.detail.effectiveCount'))}</span><span class="kv-v">${members.length} direct ${nested.length ? '(+' + nested.length + ' nested group(s), expanded by the server)' : ''}</span></div>
       <div class="btn-row">
         ${canManage ? '<button class="btn" data-edit-group>' + esc(t('common.edit')) + '</button>' : ''}
@@ -1582,6 +1782,8 @@
 
     var editBtn = root.querySelector('[data-edit-group]');
     if (editBtn) editBtn.addEventListener('click', function () { groupFormModal(root, group); });
+    var unixBtn = root.querySelector('[data-unix-edit]');
+    if (unixBtn) unixBtn.addEventListener('click', function () { unixModal(root, 'group', group); });
     var delBtn = root.querySelector('[data-delete-group]');
     if (delBtn) delBtn.addEventListener('click', function () {
       global.Ui.confirmDialog(t('groups.delete.confirm', { name: name }), async function () {
