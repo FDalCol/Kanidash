@@ -1474,6 +1474,17 @@ async function main() {
     assertIncludes(it, '_basic_secret', 'integration.sh reads the generated basic secret');
   });
 
+  await test('CI: no bare "! command" in workflows and scripts (bash -e ignores its failure)', () => {
+    const files = ['.github/workflows/ci.yml', '.github/workflows/release.yml', 'deploy/setup.sh', 'deploy/bootstrap.sh',
+      'deploy/seed.sh', 'test/integration.sh', 'scripts/build-release.sh', 'scripts/check-secrets.sh'];
+    const bare = /^\s*(?:-\s+)?(?:run:\s*)?!\s+(?!.*(?:\|\||&&))/;
+    assert(bare.test("          ! grep -q x file"), 'the pattern finds the defect');
+    for (const f of files) {
+      readFile(f).split(/\r?\n/).forEach((line, i) => assert(!bare.test(line), `${f}:${i + 1} ignores the result: ${line.trim()}`));
+    }
+    assertIncludes(readFile('.github/workflows/ci.yml'), 'run: bash scripts/check-secrets.sh', 'CI runs the secrets check');
+  });
+
   await test('release: draft only, minimal permissions, and a zip that leaves js/config.js alone', () => {
     const rel = readFile('.github/workflows/release.yml');
     assertIncludes(rel, "tags: ['v*']", 'runs on version tags');

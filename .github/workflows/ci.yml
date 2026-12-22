@@ -121,6 +121,20 @@ jobs:
       # Guard rails: no secrets in the public browser config, and nothing in
       # deploy/ may disable TLS verification.
       - name: No secrets in public config / no TLS bypass
+        run: bash scripts/check-secrets.sh
+      - name: That check fails when it should
         run: |
-          ! grep -rinE 'client_secret|private_key|api[_-]?key' js/config.js
-          ! grep -rnE 'tls_insecure_skip_verify\s*=\s*true' deploy/
+          tree() { mkdir -p "$1/js" && cp js/config.js "$1/js/" && cp -r deploy "$1/deploy"; }
+          tree "$RUNNER_TEMP/clean"
+          bash scripts/check-secrets.sh "$RUNNER_TEMP/clean"
+          tree "$RUNNER_TEMP/secret"
+          echo "var x = { client_secret: 'fake' };" >> "$RUNNER_TEMP/secret/js/config.js"
+          tree "$RUNNER_TEMP/tls"
+          printf 'tls {\n\ttls_insecure_skip_verify\n}\n' >> "$RUNNER_TEMP/tls/deploy/Caddyfile.example"
+          tree "$RUNNER_TEMP/missing"
+          mv "$RUNNER_TEMP/missing/js/config.js" "$RUNNER_TEMP/missing/js/other.js"
+          for bad in secret tls missing; do
+            if bash scripts/check-secrets.sh "$RUNNER_TEMP/$bad"; then
+              echo "::error::check-secrets.sh accepted the '$bad' tree"; exit 1
+            fi
+          done

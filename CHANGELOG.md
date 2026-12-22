@@ -17,6 +17,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Development only**: the CI check for secrets in `js/config.js` and for
+  disabled TLS verification in `deploy/` could not fail. It is now
+  `scripts/check-secrets.sh`, and CI also proves that it refuses a bad tree.
 - **POSIX warning**: the dialog and the documentation said that Kanidm has no
   API to remove the POSIX extension. What it lacks is a dedicated command or
   endpoint; the texts now say so, the 1.4.0 notes below included.
