@@ -110,11 +110,15 @@
     // Absent (stripped by a proxy / mid-deploy / not exposed over CORS)
     // must degrade to 'unknown', never to an error.
     serverVersion: null,
+    // Valid headers received so far: lets the compatibility check tell a
+    // header seen during its own run from an earlier cached one.
+    serverVersionReads: 0,
     setServerVersion: function (v) {
       if (typeof v !== 'string') return;
       v = v.trim();
       if (!/^[\w.+-]{1,32}$/.test(v)) return; // header garbage guard
       Store.serverVersion = v;
+      Store.serverVersionReads++;
     },
     serverVersionParsed: function () {
       var m = Store.serverVersion &&

@@ -554,6 +554,136 @@ async function main() {
     assertEq(w3.Store.serverCompat(), 'unknown', 'no headers object tolerated');
   });
 
+  // Live compatibility check: the REAL Api client over a fake fetch, with
+  // response shapes as served by Kanidm (lists of entries, /domain too).
+  function compatFetch(overrides, version) {
+    const e = (attrs) => ({ attrs });
+    const me = e({ name: ['alice'], uuid: ['u1'], class: ['person', 'account'], memberof: ['idm_admins@idm.example.test'] });
+    const bodies = Object.assign({
+      '/self': { youare: me },
+      '/self/_uat': { session_id: 's', purpose: { readwrite: { expiry: 1893456000 } } },
+      // Second entry: only partly readable, as with a mail-only ACP.
+      '/person': [me, e({ mail: ['bob@example.test'] })],
+      // An empty group has no `member` attribute at all.
+      '/group': [e({ name: ['empty'], class: ['group'] }), e({ name: ['staff'], class: ['group'], member: ['alice@idm.example.test'] })],
+      '/service_account': [e({ name: ['svc'], class: ['service_account'] })],
+      '/oauth2': [e({ name: ['shenasa'], class: ['oauth2_resource_server'] })],
+      '/domain': [e({ name: ['domain_local'], class: ['domain_info'], domain_display_name: ['Example'] })],
+      '/recycle_bin': [e({ uuid: ['u9'], class: ['recycled'] })]
+    }, overrides || {});
+    const log = [];
+    let inFlight = 0;
+    const fetch = async (url, init) => {
+      const p = String(url).replace('https://idm.example.test/v1', '');
+      const entry = { method: (init && init.method) || 'GET', path: p, body: init && init.body };
+      log.push(entry);
+      entry.inFlight = ++inFlight;
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      const b = bodies[p];
+      if (b === 'network') throw new Error('refused https://idm.example.test');
+      const status = b && b.httpStatus ? b.httpStatus : (b === undefined ? 404 : 200);
+      return {
+        ok: status < 400, status, statusText: 'status ' + status,
+        headers: { get: (h) => (String(h).toLowerCase() === 'x-kanidm-version' && version !== null ? (version || '1.11.2') : null) },
+        text: async () => JSON.stringify(b && b.httpStatus ? { message: b.message } : b)
+      };
+    };
+    return { fetch, log };
+  }
+  function compatWindow(overrides, version) {
+    const f = compatFetch(overrides, version);
+    const w = loadModules({ fetch: f.fetch });
+    w.Store.user = { token: 'x' };
+    w.SHENASA_CONFIG.apiUrl = 'https://idm.example.test/v1';
+    return { w, log: f.log };
+  }
+  const compatOutcomes = (run) => {
+    const out = {};
+    run.results.forEach((r) => { out[r.path] = r; });
+    return out;
+  };
+
+  await test('compat check: all OK — sequential GETs only, no side-effect endpoints', async () => {
+    const { w, log } = compatWindow();
+    const run = await w.ShenaCompat.run();
+    assertEq(JSON.stringify(run.counts), '{"ok":9,"unverifiable":0,"failed":0}', '8 endpoints + version header OK: ' + JSON.stringify(run.results));
+    assertEq(run.version, '1.11.2', 'version detected live');
+    assertEq(log.map((r) => r.path).join(' '),
+      '/self /self/_uat /person /group /service_account /oauth2 /domain /recycle_bin', 'exact endpoint list');
+    assert(log.every((r) => r.method === 'GET' && r.body === undefined), 'nothing but GET, no body');
+    assert(log.every((r) => r.inFlight === 1), 'one request at a time');
+    assert(!log.some((r) => /_update_intent|_basic_secret|reauth/.test(r.path)), 'no GET with side effects or secrets');
+    // Both UatPurpose variants, incl. a read/write session without expiry.
+    for (const purpose of ['readonly', { readwrite: { expiry: null } }]) {
+      const r = await compatWindow({ '/self/_uat': { purpose } }).w.ShenaCompat.run();
+      assertEq(compatOutcomes(r)['/v1/self/_uat'].outcome, 'ok', 'purpose ' + JSON.stringify(purpose));
+    }
+  });
+
+  await test('compat check: 403 and empty lists are Not verifiable; 404, 5xx, network and bad shapes Fail', async () => {
+    const { w } = compatWindow({
+      '/self/_uat': { purpose: 'superuser' },
+      '/person': { httpStatus: 500, message: 'boom' },
+      '/group': [{ attrs: { name: ['staff'], class: ['group'] } }],
+      '/service_account': { httpStatus: 403, message: 'accessdenied' },
+      '/oauth2': [],
+      '/domain': 'network',
+      '/recycle_bin': { httpStatus: 404, message: 'gone' }
+    });
+    const run = await w.ShenaCompat.run();
+    const o = compatOutcomes(run);
+    assertEq(o['/v1/self'].outcome, 'ok', 'one failure does not stop the others');
+    assertEq(o['/v1/service_account'].outcome, 'unverifiable', '403 = role, not an error');
+    assertEq(o['/v1/oauth2'].outcome, 'unverifiable', '200 [] = Kanidm hides unreadable entries');
+    assertEq(o['/v1/recycle_bin'].outcome, 'failed', '404');
+    assertIncludes(o['/v1/recycle_bin'].reason, '404', 'status in the detail');
+    assertEq(o['/v1/person'].outcome, 'failed', '5xx');
+    assertEq(o['/v1/domain'].outcome, 'failed', 'network');
+    assertEq(o['/v1/domain'].status, 0, 'normalised to ApiError status 0');
+    assertEq(o['/v1/group'].outcome, 'failed', 'field missing from every entry');
+    assertIncludes(o['/v1/group'].reason, 'member', 'names the missing field');
+    assertEq(o['/v1/self/_uat'].outcome, 'failed', 'purpose not interpretable');
+    assertEq(JSON.stringify(run.counts), '{"ok":2,"unverifiable":2,"failed":5}', 'counts');
+    const bad = compatOutcomes(await compatWindow({ '/person': { people: [] }, '/group': [{ name: 'flat' }], '/self': {} }).w.ShenaCompat.run());
+    assertEq(bad['/v1/person'].outcome, 'failed', 'object instead of a list');
+    assertIncludes(bad['/v1/group'].reason, 'attrs', 'entry without attrs');
+    assertEq(bad['/v1/self'].outcome, 'failed', 'whoami without an entry');
+  });
+
+  await test('compat check: version header must be seen during the run; 401 aborts', async () => {
+    const { w } = compatWindow({}, null);
+    w.Store.setServerVersion('1.10.5'); // cached from an earlier response
+    const run = await w.ShenaCompat.run();
+    assertEq(compatOutcomes(run)['X-KANIDM-VERSION'].outcome, 'failed', 'a cached version does not count');
+    assertEq(run.version, null, 'no version claimed');
+    assertEq(w.Store.serverCompat(), 'supported', 'existing badge logic untouched');
+    const gone = compatWindow({ '/self/_uat': { httpStatus: 401 } });
+    let err = null;
+    try { await gone.w.ShenaCompat.run(); } catch (e) { err = e; }
+    assertEq(err && err.status, 401, 'expired session is not reported as incompatibility');
+    assertEq(gone.log.length, 2, 'no further requests after a 401');
+  });
+
+  await test('compat check: report holds endpoints, statuses and outcomes, no personal data', async () => {
+    const { w } = compatWindow({
+      '/service_account': { httpStatus: 403, message: 'denied for alice@idm.example.test' },
+      '/recycle_bin': { httpStatus: 404, message: 'no such thing for alice' },
+      '/oauth2': 'network'
+    });
+    const text = w.ShenaCompat.report(await w.ShenaCompat.run());
+    assertIncludes(text, '1.11.2', 'version');
+    assert(/\d{4}-\d\d-\d\dT\d\d:\d\d/.test(text), 'date and time');
+    assertIncludes(text, 'OK: 6 · Not verifiable: 1 · Failed: 2', 'counts');
+    assertIncludes(text, '[OK] /v1/person', 'ok line');
+    assertIncludes(text, '[Not verifiable] /v1/service_account — HTTP 403', '403 line');
+    assertIncludes(text, '[Failed] /v1/recycle_bin — HTTP 404', '404 line');
+    assertIncludes(text, 'only tests reads', 'limits stated');
+    for (const secret of ['alice', 'bob', 'staff', 'svc', 'example.test', 'token']) {
+      assertNotIncludes(text, secret, 'report must not contain ' + secret);
+    }
+  });
+
   await test('step-up: POST /v1/reauth + passkey swaps in the r/w reissued token', async () => {
     // REAL reauth flow (verified against kanidm v1.10.5 reauth.rs +
     // libs/client reauth_passkey_begin/complete):
@@ -1158,7 +1288,8 @@ async function main() {
       'users list + RBAC gating', 'groups list', 'profile', 'recycle bin', 'sessions UAT',
       'settings no-mock', 'XSS inert injection', 'bulk add-to-group', 'bulk expiry',
       'groups membership CSV import', 'reports page', 'reports pure helpers',
-      'perf 5k directory', 'a11y shell landmarks', 'locale packs']) skip(n, 'jsdom missing');
+      'perf 5k directory', 'a11y shell landmarks', 'locale packs',
+      'settings compatibility check', 'settings compatibility check abort']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -2183,6 +2314,72 @@ async function main() {
       const low = view.innerHTML.toLowerCase();
       assertNotIncludes(low, 'mock', 'no mock mode');
       assertNotIncludes(low, 'demo', 'no demo mode');
+      dom.window.close();
+    });
+
+    await test('settings: compatibility check — button, results table, copied report, GET only', async () => {
+      const dom = makeDom([]);
+      const w = dom.window;
+      w.eval(readFile(path.join('js', 'api.js'))); // real client over a fake fetch
+      const f = compatFetch({
+        '/service_account': { httpStatus: 403, message: 'accessdenied' },
+        '/recycle_bin': { httpStatus: 404, message: '<img src=x onerror=window.__pwned=1>' }
+      });
+      w.fetch = f.fetch;
+      let copied = '';
+      Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async (s) => { copied = s; } } });
+      w.location.hash = '#/settings';
+      w.App.route();
+      await sleep(20);
+      const view = w.document.getElementById('view');
+      const btn = view.querySelector('[data-server-version-row] [data-compat-run]');
+      assert(btn, 'button next to the version badge');
+      assertEq(btn.textContent, 'Run compatibility check', 'labelled button');
+      assertIncludes(view.querySelector('[data-compat-note]').textContent, 'only tests reads', 'fixed note, before any run');
+      const badge = view.querySelector('[data-server-version-row] .badge').outerHTML;
+      f.log.length = 0;
+      btn.click();
+      btn.click(); // ignored while running
+      assertEq(btn.getAttribute('aria-disabled'), 'true', 'busy state');
+      const status = view.querySelector('[data-compat-status]');
+      assertEq(status.getAttribute('role'), 'status', 'live region for screen readers');
+      assertIncludes(status.textContent, 'Checking 1 of 8', 'progress announced');
+      for (let i = 0; i < 100 && !view.querySelector('[data-compat-copy]'); i++) await sleep(10);
+      assertEq(f.log.length, 8, 'one run only');
+      assert(f.log.every((r) => r.method === 'GET'), 'GET only');
+      assert(!btn.hasAttribute('aria-disabled'), 'button usable again');
+      assertIncludes(status.textContent, 'OK: 7 · Not verifiable: 1 · Failed: 1', 'summary');
+      const slot = view.querySelector('[data-compat-result]');
+      const row = (p) => slot.querySelector('[data-compat-row="' + p + '"]').textContent;
+      assertIncludes(slot.textContent, '1.11.2', 'detected version');
+      assertIncludes(row('/v1/person'), 'OK', 'ok row');
+      assertIncludes(row('/v1/service_account'), 'Not verifiable', '403 row');
+      assertIncludes(row('/v1/recycle_bin'), 'HTTP 404', 'failed row with status');
+      assertIncludes(row('/v1/recycle_bin'), '<img', 'server message shown as text');
+      assert(!slot.querySelector('img, [style], script'), 'message escaped, no inline style/script (CSP)');
+      assert(slot.querySelector('table[aria-label] th[scope=row]'), 'accessible table');
+      assertEq(view.querySelector('[data-server-version-row] .badge').outerHTML, badge, 'version badge unchanged');
+      slot.querySelector('[data-compat-copy]').click();
+      await sleep(5);
+      assertIncludes(copied, '[Failed] /v1/recycle_bin — HTTP 404', 'report copied');
+      assertNotIncludes(copied, 'img', 'server message kept out of the report');
+      dom.window.close();
+    });
+
+    await test('settings: compatibility check stops when the user leaves the page', async () => {
+      const dom = makeDom([]);
+      const w = dom.window;
+      w.eval(readFile(path.join('js', 'api.js')));
+      const f = compatFetch();
+      w.fetch = f.fetch;
+      w.location.hash = '#/settings';
+      w.App.route();
+      await sleep(20);
+      f.log.length = 0;
+      w.document.querySelector('[data-compat-run]').click();
+      w.document.getElementById('view').innerHTML = '';
+      await sleep(60);
+      assertEq(f.log.length, 1, 'no further requests');
       dom.window.close();
     });
 

@@ -2504,6 +2504,208 @@
   };
 
   // ======================================================================
+  // Live compatibility check (Settings) — READ-ONLY
+  // ======================================================================
+  // Asks the server the same list/self questions Shenasa relies on and
+  // checks that the answers still have the shape the UI reads. Only GETs
+  // that api.js already uses AND that have no side effect are listed.
+  // Deliberately NOT called although they are GETs:
+  //   - /person/{id}/_credential/_update_intent — CREATES a reset token;
+  //   - /oauth2/{id}/_basic_secret — reveals a client secret;
+  //   - per-object reads — they would put account names into the report.
+  //
+  // `attrs` must each appear on AT LEAST ONE returned entry, not on all:
+  // Kanidm omits attributes that are unset or that the caller's ACPs do
+  // not cover (e.g. an empty group has no `member`).
+  var COMPAT_CHECKS = [
+    // Sign-in: roles and every RBAC gate derive from youare.memberof.
+    { path: '/v1/self', call: function () { return global.Api.getSelf(); },
+      verify: function (r) { return compatEntries([global.Api.selfEntry(r)], ['name', 'class', 'memberof']); } },
+    // Read-only vs unlocked session (Store.parseUatPurpose, step-up).
+    { path: '/v1/self/_uat', call: function () { return global.Api.getSelfUat(); },
+      verify: compatUat },
+    // Users, Dashboard, Reports; memberof drives the group filter.
+    { path: '/v1/person', call: function () { return global.Api.listPeople(); },
+      verify: function (r) { return compatEntries(r, ['name', 'class', 'memberof']); } },
+    // Groups, Dashboard, Reports; member drives counts and exports.
+    { path: '/v1/group', call: function () { return global.Api.listGroups(); },
+      verify: function (r) { return compatEntries(r, ['name', 'class', 'member']); } },
+    // Service accounts page.
+    { path: '/v1/service_account', call: function () { return global.Api.listServiceAccounts(); },
+      verify: function (r) { return compatEntries(r, ['name', 'class']); } },
+    // Apps page; class tells public from basic clients.
+    { path: '/v1/oauth2', call: function () { return global.Api.listOauth2Clients(); },
+      verify: function (r) { return compatEntries(r, ['name', 'class']); } },
+    // Domain settings. The server returns a LIST with one entry
+    // (domain_get -> Vec<ProtoEntry>, https/v1.rs:2488 in v1.10.5 and
+    // v1.11.0); a bare entry is accepted too.
+    { path: '/v1/domain', call: function () { return global.Api.getDomain(); },
+      verify: function (r) { return compatEntries(r && r.attrs ? [r] : r, ['name', 'class', 'domain_display_name']); } },
+    // Recycle bin; entries without a name are shown by uuid.
+    { path: '/v1/recycle_bin', call: function () { return global.Api.listRecycled(); },
+      verify: function (r) { return compatEntries(r, ['uuid', 'class']); } }
+  ];
+  // Checked last, over all the responses above: feeds the version badge.
+  var COMPAT_HEADER = 'X-KANIDM-VERSION';
+
+  // Shape of a list of entries ({ attrs: { name: [string, ...] } }).
+  // An empty list proves nothing about the entries: Kanidm filters reads
+  // by ACP and answers 200 [] — not 403 — when the role sees none.
+  function compatEntries(list, attrs) {
+    if (!Array.isArray(list)) return { outcome: 'failed', reason: t('compat.reason.notList') };
+    if (!list.length) return { outcome: 'unverifiable', reason: t('compat.reason.empty') };
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i] && list[i].attrs;
+      if (!a || typeof a !== 'object') return { outcome: 'failed', reason: t('compat.reason.missing', { fields: 'attrs' }) };
+      for (var j = 0; j < attrs.length; j++) {
+        var v = a[attrs[j]];
+        if (Array.isArray(v) && typeof v[0] === 'string') seen[attrs[j]] = true;
+      }
+    }
+    var missing = attrs.filter(function (n) { return !seen[n]; });
+    if (missing.length) return { outcome: 'failed', reason: t('compat.reason.missing', { fields: missing.join(', ') }) };
+    return { outcome: 'ok', reason: t('compat.reason.fields', { fields: attrs.join(', ') }) };
+  }
+
+  // UatPurpose is "readonly" or {"readwrite": {"expiry": null | secs}}
+  // (proto/src/internal/token.rs:13). parseUatPurpose() maps anything it
+  // does not know to 0 (read-only), so an unknown shape is caught here.
+  function compatUat(uat) {
+    if (!uat || typeof uat !== 'object' || uat.purpose == null) {
+      return { outcome: 'failed', reason: t('compat.reason.missing', { fields: 'purpose' }) };
+    }
+    var p = uat.purpose;
+    var rw = typeof p === 'object' ? p.readwrite : null;
+    var known = p === 'readonly' || (rw && typeof rw === 'object' &&
+      (rw.expiry == null || (typeof rw.expiry === 'number' && global.Store.parseUatPurpose(p) === rw.expiry)));
+    return known
+      ? { outcome: 'ok', reason: t('compat.reason.fields', { fields: 'purpose' }) }
+      : { outcome: 'failed', reason: t('compat.reason.purpose') };
+  }
+
+  // `reason` is always one of our own strings, so it may go into the
+  // report; `message` is server/network text (may name hosts or accounts)
+  // and is only ever shown on screen.
+  function compatError(err) {
+    var status = err && typeof err.status === 'number' ? err.status : null;
+    var out = { outcome: 'failed', status: status, message: err && err.message ? String(err.message) : '' };
+    if (status === 403) { out.outcome = 'unverifiable'; out.reason = t('compat.reason.403'); }
+    else if (status === 0) out.reason = t('compat.reason.network');
+    else if (status === null) out.reason = t('error.generic');
+    else out.reason = t('compat.reason.http', { status: status });
+    return out;
+  }
+
+  // Runs the checks one at a time (never a burst). onProgress(done, total,
+  // path) runs before each request; returning false stops the run, and the
+  // result is then null. A 401 is rethrown: the session is gone, which
+  // says nothing about compatibility.
+  async function runCompatChecks(onProgress) {
+    var total = COMPAT_CHECKS.length;
+    var seenBefore = global.Store.serverVersionReads;
+    var out = { at: new Date(), version: null, results: [], counts: { ok: 0, unverifiable: 0, failed: 0 } };
+    function add(path, r) {
+      r.path = path;
+      out.results.push(r);
+      out.counts[r.outcome]++;
+    }
+    for (var i = 0; i < total; i++) {
+      var c = COMPAT_CHECKS[i];
+      if (onProgress && onProgress(i, total, c.path) === false) return null;
+      var r;
+      try {
+        r = c.verify(await c.call());
+      } catch (err) {
+        if (err && err.status === 401) throw err;
+        r = compatError(err);
+      }
+      add(c.path, r);
+    }
+    // Only a header received during THIS run counts, not a cached one.
+    if (global.Store.serverVersionReads > seenBefore) {
+      out.version = global.Store.serverVersion;
+      add(COMPAT_HEADER, { outcome: 'ok', reason: out.version });
+    } else {
+      add(COMPAT_HEADER, { outcome: 'failed', reason: t('compat.reason.header') });
+    }
+    return out;
+  }
+
+  function compatCounts(run) {
+    return ['ok', 'unverifiable', 'failed'].map(function (k) {
+      return t('compat.outcome.' + k) + ': ' + run.counts[k];
+    }).join(' · ');
+  }
+
+  // Plain text for bug reports: endpoint names, statuses and outcomes only.
+  function compatReport(run) {
+    var lines = [
+      t('compat.report.title'),
+      t('compat.version') + ': ' + (run.version || t('compat.version.none')),
+      t('compat.at') + ': ' + run.at.toISOString(),
+      compatCounts(run),
+      ''
+    ];
+    run.results.forEach(function (r) {
+      lines.push('[' + t('compat.outcome.' + r.outcome) + '] ' + r.path +
+        (r.outcome === 'ok' ? '' : ' — ' + r.reason));
+    });
+    lines.push('', t('compat.note'));
+    return lines.join('\n');
+  }
+
+  function compatResultHtml(run) {
+    var kinds = { ok: 'ok', unverifiable: 'muted', failed: 'danger' };
+    var rows = run.results.map(function (r) {
+      return '<tr data-compat-row="' + esc(r.path) + '"><th scope="row"><code>' + esc(r.path) + '</code></th>' +
+        '<td>' + global.Ui.badge(t('compat.outcome.' + r.outcome), kinds[r.outcome]) + '</td>' +
+        '<td>' + esc(r.reason) + (r.message ? ' <span class="muted">(' + esc(r.message) + ')</span>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="kv"><span class="kv-k">' + esc(t('compat.version')) + '</span><span class="kv-v"><code>' +
+      esc(run.version || t('compat.version.none')) + '</code></span></div>' +
+      '<div class="kv"><span class="kv-k">' + esc(t('compat.at')) + '</span><span class="kv-v">' +
+      esc(global.Ui.formatDateTime(run.at.toISOString())) + '</span></div>' +
+      '<div class="field"><div class="btn-row"><button type="button" class="btn btn-sm" data-compat-copy>' + esc(t('compat.copy')) + '</button></div></div>' +
+      '<div class="table-wrap"><table class="table" aria-label="' + esc(t('compat.title')) + '"><thead><tr>' +
+      '<th scope="col">' + esc(t('compat.col.endpoint')) + '</th>' +
+      '<th scope="col">' + esc(t('compat.col.outcome')) + '</th>' +
+      '<th scope="col">' + esc(t('compat.col.details')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  // The status line is a live region (progress, then the counts); the
+  // table is not, so screen readers are not read every row unasked. Any
+  // signed-in user may run it: it only reads, the server applies the ACPs.
+  function wireCompatCheck(root) {
+    var btn = root.querySelector('[data-compat-run]');
+    var status = root.querySelector('[data-compat-status]');
+    var slot = root.querySelector('[data-compat-result]');
+    btn.addEventListener('click', async function () {
+      if (btn.getAttribute('aria-disabled') === 'true') return;
+      // aria-disabled, not disabled: keyboard focus stays on the button.
+      btn.setAttribute('aria-disabled', 'true');
+      slot.innerHTML = '';
+      try {
+        var run = await runCompatChecks(function (done, total, path) {
+          if (!btn.isConnected) return false; // user left Settings
+          status.textContent = t('compat.progress', { done: done + 1, total: total, path: path });
+        });
+        if (!run) return;
+        status.textContent = t('compat.done') + ' ' + compatCounts(run);
+        slot.innerHTML = compatResultHtml(run);
+        slot.querySelector('[data-compat-copy]').addEventListener('click', function () {
+          global.Ui.copyText(compatReport(run));
+        });
+      } catch (err) {
+        status.textContent = '';
+        global.Ui.handleError(err);
+      } finally {
+        btn.removeAttribute('aria-disabled');
+      }
+    });
+  }
+
+  // ======================================================================
   // Settings
   // ======================================================================
   Pages.settings = async function (root) {
@@ -2522,8 +2724,11 @@
     var serverRow = '<div class="field" data-server-version-row><label class="label">' +
       esc(t('settings.serverVersion')) + '</label><div>' +
       '<code data-server-version>' + esc(global.Store.serverVersion || '—') + '</code> ' + compatBadge +
+      ' <button type="button" class="btn btn-sm" data-compat-run>' + esc(t('compat.run')) + '</button>' +
       '<p class="help">' + esc(t('settings.serverVersion.help')) + ' ' +
-      esc(global.Store.SUPPORTED_KANIDM_LABEL) + '</p></div></div>';
+      esc(global.Store.SUPPORTED_KANIDM_LABEL) + '</p>' +
+      '<p class="help" data-compat-note>' + esc(t('compat.note')) + '</p></div>' +
+      '<p role="status" data-compat-status></p><div data-compat-result></div></div>';
 
     var body = html`
       <form data-settings-form novalidate>
@@ -2638,6 +2843,8 @@
           esc(err && err.message ? err.message : String(err)) + '</p>';
       }
     });
+
+    wireCompatCheck(root);
 
     root.querySelector('[data-settings-reset]').addEventListener('click', function () {
       global.ShenaConfig.reset();
@@ -2999,6 +3206,12 @@
     diffGroupExports: diffGroupExports,
     credClass: credClass,
     membershipImportPlan: membershipImportPlan
+  };
+
+  global.ShenaCompat = {
+    CHECKS: COMPAT_CHECKS,
+    run: runCompatChecks,
+    report: compatReport
   };
 
   global.Pages = Pages;
