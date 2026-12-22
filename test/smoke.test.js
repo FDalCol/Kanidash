@@ -494,7 +494,7 @@ async function main() {
     assert(!w.Store.canWriteNow(), 'no window, no writes');
   });
 
-  await test('store: server version detection + Kanidm compatibility matrix (1.10 & 1.11)', () => {
+  await test('store: server version detection + Kanidm compatibility matrix (1.10, 1.11, 1.12)', () => {
     const w = loadModules({});
     assertEq(w.Store.serverCompat(), 'unknown', 'no header captured yet -> unknown (never an error)');
     // Supported range — both verified source trees (see README):
@@ -504,8 +504,10 @@ async function main() {
     assertEq(w.Store.serverCompat(), 'supported', '1.11.x supported');
     const p = w.Store.serverVersionParsed();
     assertEq(p.major, 1, 'parsed major'); assertEq(p.minor, 11, 'parsed minor'); assertEq(p.patch, 0, 'parsed patch');
+    w.Store.setServerVersion('1.12.4');
+    assertEq(w.Store.serverCompat(), 'supported', '1.12.x supported');
     // Outside the verified range -> unsupported (honest, not a crash):
-    for (const bad of ['1.9.4', '1.12.0', '1.12.0-dev', '2.0.0', '0.9.9']) {
+    for (const bad of ['1.9.4', '1.13.0', '1.13.0-dev', '2.0.0', '0.9.9']) {
       w.Store.setServerVersion(bad);
       assertEq(w.Store.serverCompat(), 'unsupported', bad + ' -> unsupported');
     }
@@ -1373,6 +1375,7 @@ async function main() {
     assertIncludes(setupSh, 'refusing to DOWNGRADE Kanidm', 'setup.sh aborts on an older image pin');
     assertIncludes(setupSh, 'MG0010DowngradeNotAllowed', 'setup.sh diagnoses the downgrade crash loop');
     assertIncludes(setupSh, 'upgrade-policy', 'setup.sh references the upstream upgrade policy');
+    assertIncludes(setupSh, 'refusing to SKIP a Kanidm release', 'setup.sh aborts when a minor release would be skipped');
     // The SPA uses relative asset paths, so every single-origin config must
     // redirect the exact path /admin to /admin/ — otherwise the login page
     // renders blank (assets resolve to /js/... and 404 on the Kanidm proxy).
@@ -1444,6 +1447,17 @@ async function main() {
     const img = it.match(/SHENASA_IT_IMAGE:-kanidm\/server:([^}\s]+)\}/);
     assert(img, 'integration.sh exposes a default Kanidm image');
     assert(/^\d+\.\d+\.\d+$/.test(img[1]), `integration default image is a pinned release (${img[1]}), never :latest`);
+    // CI matrix: pinned releases only, and every Kanidm line the UI declares
+    // as supported is really exercised (the docs once claimed more).
+    const matrix = ci.match(/^\s*kanidm: \[([^\]]+)\]/m);
+    assert(matrix, 'CI runs the integration suite on a matrix of Kanidm versions');
+    const ciTags = matrix[1].split(',').map((s) => s.trim().replace(/^'|'$/g, ''));
+    for (const tag of ciTags) assert(/^\d+\.\d+\.\d+$/.test(tag), `CI Kanidm tag "${tag}" is a pinned release`);
+    assertIncludes(ci, 'SHENASA_IT_IMAGE: kanidm/server:${{ matrix.kanidm }}', 'the matrix selects the server image');
+    const ciLines = ciTags.map((t) => t.split('.').slice(0, 2).join('.'));
+    for (const [major, minor] of loadModules({}).Store.SUPPORTED_KANIDM) {
+      assert(ciLines.includes(`${major}.${minor}`), `supported Kanidm ${major}.${minor} is covered by CI (${ciTags.join(', ')})`);
+    }
     // Create envelope verified against libs/client/src/oauth.rs — attrs are
     // name/displayname/oauth2_rs_origin_landing; the internal class attr
     // (oauth2_rs_name) is rejected by the schema on create. Match the
@@ -1452,6 +1466,23 @@ async function main() {
     assertIncludes(it, '_scopemap/', 'integration.sh grants scopes via the dedicated endpoint');
     assertIncludes(it, '/oauth2/_basic', 'integration.sh creates a basic (confidential) client');
     assertIncludes(it, '_basic_secret', 'integration.sh reads the generated basic secret');
+  });
+
+  await test('release: draft only, minimal permissions, and a zip that leaves js/config.js alone', () => {
+    const rel = readFile('.github/workflows/release.yml');
+    assertIncludes(rel, "tags: ['v*']", 'runs on version tags');
+    assert(!/branches:|pull_request|workflow_dispatch/.test(rel), 'and on nothing else');
+    assertIncludes(rel, 'gh release create "$GITHUB_REF_NAME" --draft', 'the release is a draft');
+    assert(/^permissions: \{\}$/m.test(rel), 'no permission by default');
+    assertEq((rel.match(/: write$/gm) || []).length, 2, 'two write permissions: packages (image) and contents (draft)');
+    assertIncludes(rel, 'uses: ./.github/workflows/ci.yml', 'a tag runs the same checks as CI');
+    assertIncludes(rel, 'ghcr.io/fdalcol/kanidash-ui', 'image name');
+    assert(!/:latest/.test(rel), 'no drifting :latest image tag');
+    const build = readFile('scripts/build-release.sh');
+    assertIncludes(build, '--force-remove js/config.js', 'js/config.js is left out of the zip');
+    for (const f of ['deploy/setup.sh', 'deploy/Dockerfile.ui']) {
+      assertIncludes(readFile(f), 'js/config.example.js', f + ' works from the zip too');
+    }
   });
 
   await test('privacy: no private deployment identifiers in shipped sources', () => {
@@ -2572,6 +2603,62 @@ async function main() {
     function svcEntry(extra) {
       return { attrs: Object.assign({ name: ['svc-ci'], displayname: ['CI Deployer'], uuid: ['u-svc'], entry_managed_by: ['svc-managers'], class: ['object', 'account', 'service_account'] }, extra || {}) };
     }
+
+    await test('entry_managed_by as a UUID (Kanidm 1.12) is shown as the group name, and still saves when unreadable', async () => {
+      const MGR = '3f2c1b7e-5d1a-4c55-9b0e-0c4d2a1f9e10';
+      const GONE = '00000000-0000-0000-0000-0000000000aa';
+      const roles = ['idm_service_account_admins', 'idm_group_admins', 'idm_access_control_admins'];
+      const group = (name, managedBy) => ({ attrs: { name: [name], uuid: ['u-' + name], member: [], entry_managed_by: [managedBy] } });
+      const managers = { attrs: { name: ['svc-managers'], spn: ['svc-managers@idm.example.test'], uuid: [MGR], member: [] } };
+      const open = async (hash, setup) => {
+        const dom = makeDom(roles);
+        const w = dom.window;
+        const seen = { groupLists: 0, updates: [] };
+        w.Api.listGroups = async () => { seen.groupLists++; return [managers, group('team-a', MGR), group('team-b', GONE)]; };
+        w.Api.updateGroup = async (n, d) => { seen.updates.push([n, d]); return null; };
+        if (setup) setup(w);
+        w.location.hash = hash;
+        w.App.route();
+        await sleep(40);
+        return { dom, w, seen, view: w.document.getElementById('view') };
+      };
+      // Group list: name when known, UUID when not.
+      let p = await open('#/groups');
+      assertIncludes(p.view.textContent, 'svc-managers', 'group list names the manager');
+      assertNotIncludes(p.view.textContent, MGR, 'no raw UUID for a known manager');
+      assertIncludes(p.view.textContent, GONE, 'unknown manager keeps its UUID');
+      p.dom.window.close();
+      // Group form: prefilled with the name; an unknown one is sent back as is.
+      for (const [name, uuid, value] of [['team-a', MGR, 'svc-managers'], ['team-b', GONE, GONE]]) {
+        p = await open('#/groups/' + name, (w) => { w.Api.getGroup = async () => group(name, uuid); });
+        p.w.document.querySelector('[data-edit-group]').click();
+        const m = modalEl(p.w);
+        assertEq(m.querySelector('[name=entryManagedBy]').value, value, name + ': form value');
+        m.querySelector('[data-submit]').click();
+        await sleep(30);
+        assertEq(p.seen.updates.length, 1, name + ': saved, not blocked by validation');
+        assertEq(p.seen.updates[0][1].entryManagedBy, value, name + ': manager sent');
+        p.dom.window.close();
+      }
+      // Service accounts: list and detail.
+      p = await open('#/svcaccounts', (w) => { w.Api.listServiceAccounts = async () => [svcEntry({ entry_managed_by: [MGR] })]; });
+      assertIncludes(p.view.textContent, 'svc-managers@idm.example.test', 'service account list names the manager');
+      p.dom.window.close();
+      p = await open('#/svcaccounts/svc-ci', (w) => { w.Api.getServiceAccount = async () => svcEntry({ entry_managed_by: [MGR] }); });
+      assertIncludes(p.view.textContent, 'svc-managers@idm.example.test', 'service account detail names the manager');
+      p.dom.window.close();
+      // Group list denied: the page still opens, with the UUID.
+      p = await open('#/svcaccounts/svc-ci', (w) => {
+        w.Api.getServiceAccount = async () => svcEntry({ entry_managed_by: [MGR] });
+        w.Api.listGroups = async () => { const e = new Error('Forbidden'); e.status = 403; throw e; };
+      });
+      assertIncludes(p.view.textContent, MGR, 'denied group list: UUID shown, page usable');
+      p.dom.window.close();
+      // 1.10 / 1.11 return a name: no extra request.
+      p = await open('#/svcaccounts/svc-ci', (w) => { w.Api.getServiceAccount = async () => svcEntry(); });
+      assertEq(p.seen.groupLists, 0, 'no group list when the manager is already a name');
+      p.dom.window.close();
+    });
 
     await test('service account detail: POSIX + SSH cards for idm_unix_admins — enable, edit, add, remove, reload', async () => {
       const dom = makeDom(['idm_service_account_admins', 'idm_unix_admins']);

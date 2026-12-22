@@ -27,31 +27,50 @@ grep -n 'K_SERVER\|kanidm/server:' deploy/docker-compose.yml
 ```
 
 - CHANGELOG: everything for the release lives under `## [X.Y.Z] -
-  YYYY-MM-DD`; `[Unreleased]` is empty; bottom compare links updated.
+  YYYY-MM-DD`; `[Unreleased]` is empty; bottom compare links updated. The
+  release workflow refuses the tag otherwise.
 - Compatibility statement (README + docs/USER-GUIDE.md) still matches the
   Kanidm version the deploy layer pins.
+- CI is green on `main`, integration included, on every Kanidm version.
 
 ## 2. Release mechanics (any release)
 
 ```sh
-git add -A
-git commit -m "Release vX.Y.Z"
 git tag -a vX.Y.Z -m "Kanidash vX.Y.Z"
-git push origin main --tags
-
-# build the distributable zip (contents at archive root):
-zip -rq kanidash-admin.zip . \
-  -x "node_modules/*" -x ".git/*" -x ".arena/*" \
-  -x "deploy/tls/*" -x "deploy/out/*" -x "deploy/ui/*"
-sha256sum kanidash-admin.zip | tee kanidash-admin.zip.sha256
+git push origin vX.Y.Z
 ```
 
-Then publish on GitHub (web UI or `gh`):
+The tag starts `.github/workflows/release.yml`, which:
 
-```sh
-gh release create vX.Y.Z kanidash-admin.zip kanidash-admin.zip.sha256 \
-  --title "…" --notes-file RELEASE_TEXT.md      # or paste via the web UI
-```
+1. checks that the tag matches `package.json` and the CHANGELOG;
+2. runs every CI check again, integration on all Kanidm versions included;
+3. builds `kanidash-vX.Y.Z.zip` and its `.sha256`;
+4. pushes the UI image `ghcr.io/fdalcol/kanidash-ui` with the tags `X.Y.Z`
+   and `X.Y` (there is no `latest`);
+5. creates the release as a **draft**, with the CHANGELOG section as notes.
+
+If a check fails, nothing is published. Note that step 4 comes before your
+review: the image is already on GHCR while the release is still a draft.
+
+Then, by hand:
+
+- open the draft on the Releases page, review notes and files, **publish**;
+- first release only: GHCR may create the package as private. Check it under
+  the repository's *Packages* and set it to public if needed.
+
+Never move a pushed tag. If the draft is wrong, delete it and either re-run
+the `Draft release` job or prepare a new version.
+
+### js/config.js and the zip
+
+The zip holds every tracked file except `js/config.js`, which it ships as
+`js/config.example.js`. Extracting a new version over an installation keeps
+the site's own configuration. `js/config.js` also contains code: when a
+release changes it, say so in the CHANGELOG, because people who upgrade must
+copy the new file from the example and enter their values again.
+
+To build the same files locally, from the last commit:
+`bash scripts/build-release.sh` (or `make release`); they end up in `dist/`.
 
 Repository hygiene once, not per release:
 
@@ -71,7 +90,9 @@ Repository hygiene once, not per release:
 
 > **Historical.** Everything below documents releases of the upstream
 > project, Shenasa. It is kept for reference: its commands and URLs point
-> to the original repository, so do not run them for Kanidash.
+> to the original repository, so do not run them for Kanidash. Two things it
+> describes never existed there: a `release.yml` workflow, and an integration
+> CI on two Kanidm versions (it ran on 1.11.0 only).
 
 ## 3. v1.1.0 — the exact release
 

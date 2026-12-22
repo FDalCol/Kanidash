@@ -51,13 +51,8 @@ image: ## Build the kanidash-ui container image
 integration: ## Real-Kanidm integration test (requires docker)
 	bash test/integration.sh
 
-release: check ## Build a versioned static bundle in dist/
-	@version=$$(node -p "require('./package.json').version"); \
-	mkdir -p dist/kanidash-ui-$$version; \
-	cp index.html dist/kanidash-ui-$$version/; \
-	cp -r css js dist/kanidash-ui-$$version/; \
-	cd dist && tar -czf kanidash-ui-$$version.tar.gz kanidash-ui-$$version; \
-	echo "dist/kanidash-ui-$$version.tar.gz"
+release: check ## Build the release zip of the last commit in dist/
+	bash scripts/build-release.sh
 
 clean: ## Remove generated artifacts (keeps deploy/, source, node_modules)
 	rm -rf dist deploy/out deploy/ui

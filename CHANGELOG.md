@@ -9,6 +9,42 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Kanidm 1.12 support**, tested on `1.12.4`.
+- **Release workflow**: a `v*` tag runs every check, publishes the UI image
+  `ghcr.io/fdalcol/kanidash-ui` and prepares a draft release with the zip and
+  its `.sha256`.
+
+### Changed
+
+- **`deploy/docker-compose.yml` pins `kanidm/server:1.12.4`** (was `1.11.0`).
+  ⚠️ **Back up the Kanidm database before upgrading**: Kanidm cannot go back
+  to an earlier version. It also upgrades one minor release at a time: from
+  1.10, go to `1.11.2` first. `deploy/setup.sh` now refuses to skip a
+  release, as it already refused to downgrade. Steps in `deploy/README.md`.
+- **The release zip no longer contains `js/config.js`**, so extracting it over
+  an installation keeps your configuration. For a first installation copy
+  `js/config.example.js` to `js/config.js` (`deploy/setup.sh` does it).
+- **Development only**: CI runs the integration suite on pinned
+  `kanidm/server` images `1.10.5`, `1.11.2` and `1.12.4`, and also on
+  pushes to `feature/**` and `fix/**` branches. The suite now covers the
+  POSIX extension, SSH public keys, service accounts and their group
+  membership, and the shape of `GET /v1/domain`, re-reading the entry after
+  every write.
+
+### Fixed
+
+- **Manager of groups and service accounts on Kanidm 1.12**: that version
+  returns `entry_managed_by` as the bare UUID of the group instead of
+  `name@domain`. Kanidash showed the UUID, and the group form refused to save
+  when it started with a digit. The name is now looked up in the group list;
+  when it is not readable the UUID stays visible and can be saved unchanged.
+- The 1.3.0 notes below and the roadmap stated that CI ran against Kanidm
+  1.10.5 and 1.11.0. It only ran against 1.11.0; both texts are corrected.
+- The same notes announced a `release.yml` workflow that was never in the
+  repository; the texts are corrected.
+
 ## [1.4.0] - 2026-12-22
 
 First release of the fork. Upgrading from Shenasa 1.3.0 needs no
@@ -238,11 +274,8 @@ patch. 71/71 self-tests.
   (`/v1/self` + `/v1/person` constant-arrival-rate) with interactive
   budgets as k6 thresholds, plus method and sizing guidance; the results
   table is deliberately blank for operators to fill on their hardware.
-- **Release automation**: tag-pushed `release.yml` runs the full test
-  gate, builds `shenasa-admin-<tag>.zip` (+`.sha256`) and attaches it to
-  the GitHub Release, and publishes `ghcr.io/<owner>/shenasa-ui` with
-  semver tags. The CI integration suite now runs against **both**
-  `kanidm/server:1.10.5` and `:1.11.0` on every commit (matrix).
+- The CI integration suite runs against `kanidm/server:1.11.0` on every
+  commit.
 
 ### Changed
 

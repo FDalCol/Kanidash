@@ -50,8 +50,29 @@ Domain settings fixes. Details in the CHANGELOG.
 ## Next — patches after v1.4.0
 
 - Field feedback from the first v1.4.0 deployments; a11y/wording polish.
-- Track upstream 1.10.x/1.11.x patch releases; re-verify the matrix on
+- Track upstream 1.10.x/1.11.x/1.12.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
+
+## Planned — host enrolment script generator
+
+A page that generates the shell script which sets up a Linux host to log in
+Kanidm accounts and to serve their SSH public keys. Requirements, settled
+before any code is written:
+
+- **Minimum `kanidm-unixd` version**: 1.11.3 or later in the 1.11 series,
+  otherwise 1.12.3 or later. These releases fix a high-severity flaw: a Kanidm
+  account renamed like a local user could have its SSH keys accepted for that
+  local account (upstream commits `9abf1a1f` in v1.11.3 and `378c36c1` in
+  v1.12.3, `unix_integration/resolver_common/src/resolver.rs`). 1.10.x and
+  1.12.0–1.12.2 are therefore too old.
+- **The script checks the installed version first and stops**, before
+  changing anything on the host, when it is older or cannot be determined.
+- **Never `kanidm_ssh_authorizedkeys_direct`**: it bypasses `kanidm-unixd`,
+  so it has neither the fix above nor the offline cache, and upstream warns
+  about name conflicts with local accounts
+  (`book/src/integrations/ssh_key_distribution.md`). Only
+  `kanidm_ssh_authorizedkeys` is used, with `%U` (uid number) and not `%u`,
+  as that page prescribes.
 
 ## v1.1 — "Applications & service accounts" (shipped)
 
@@ -71,12 +92,12 @@ for organisations running dozens of SSO apps.
   flags (`_into_person`, `_unix`, `_lock` deferred to a later release).
 - **Domain card** ✅ shipped in Unreleased (`GET /v1/domain`; `_image`
   upload deferred).
-- **CI server matrix**: run `test/integration.sh` against both
-  `kanidm/server:1.10.5` and `:1.11.0` so the dual support is enforced on
-  every commit.
-- **Release automation**: GitHub Action that builds and attaches
-  `shenasa-admin-<tag>.zip` + `.sha256` to every release; publish the UI
-  container to GHCR with semver tags.
+- **CI server matrix**: run `test/integration.sh` against every supported
+  Kanidm line so the support is enforced on every commit (landed after
+  v1.4.0, see v1.3 below).
+- **Release automation**: GitHub Action that builds the release zip and its
+  `.sha256`, and publishes the UI container to GHCR with semver tags (landed
+  in Kanidash, see v1.3 below).
 
 ## v1.2 — "Operations at scale"
 
@@ -130,11 +151,14 @@ v1.3.0.
   upload stays deferred).
 - **k6 load-test report** ✅ published in `docs/load-test/` (script +
   method + sizing guidance; results attached on first operator run).
-- **CI server matrix** ✅ — integration suite runs against both
-  `kanidm/server:1.10.5` and `:1.11.0` (from the v1.1 leftovers).
-- **Release automation** ✅ — `release.yml` attaches
-  `shenasa-admin-<tag>.zip` + `.sha256` to every tag release and publishes
-  the UI image to GHCR with semver tags (from the v1.1 leftovers).
+- **CI server matrix** — not part of v1.3.0, although this page said so: up
+  to v1.4.0 the integration suite ran only against `kanidm/server:1.11.0`.
+  Since then CI runs it on the pinned images `1.10.5`, `1.11.2` and
+  `1.12.4`.
+- **Release automation** — not part of v1.3.0, although this page said so:
+  the repository had no `release.yml`. Kanidash adds it: a `v*` tag runs all
+  the checks, publishes `ghcr.io/fdalcol/kanidash-ui` and prepares a draft
+  release with `kanidash-<tag>.zip` + `.sha256`.
 
 ## v2.0 — "Next platform" (long-term, upstream-gated)
 

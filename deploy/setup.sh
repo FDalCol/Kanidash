@@ -212,6 +212,8 @@ cp "$REPO_ROOT/index.html" "$SCRIPT_DIR/ui/index.html"
 rm -rf "$SCRIPT_DIR/ui/css" "$SCRIPT_DIR/ui/js"
 cp -r "$REPO_ROOT/css" "$SCRIPT_DIR/ui/css"
 cp -r "$REPO_ROOT/js" "$SCRIPT_DIR/ui/js"
+# The release zip ships js/config.example.js instead of js/config.js.
+[ -f "$SCRIPT_DIR/ui/js/config.js" ] || cp "$REPO_ROOT/js/config.example.js" "$SCRIPT_DIR/ui/js/config.js"
 
 # Point the staged config at the rendered domains (still overridable at
 # runtime with ?apiUrl=… and via the Settings page).
@@ -258,6 +260,16 @@ if [ -n "$PINNED_TAG" ] && [ -n "$DEPLOYED_TAG" ] && [ "$PINNED_TAG" != "$DEPLOY
         printf '        older server would fail with MG0010DowngradeNotAllowed.\n' >&2
         printf '        Fix: re-pin deploy/docker-compose.yml to kanidm/server:%s, then re-run setup.sh.\n' "$DEPLOYED_TAG" >&2
         printf '        Policy: https://kanidm.github.io/kanidm/stable/support.html#upgrade-policy\n' >&2
+        exit 1
+      fi
+      # Kanidm also refuses to skip a minor release (MG0008SkipUpgradeAttempted).
+      IFS=. read -r PIN_MAJOR PIN_MINOR _ <<<"$PINNED_TAG"
+      IFS=. read -r DEP_MAJOR DEP_MINOR _ <<<"$DEPLOYED_TAG"
+      if [ "$PIN_MAJOR" = "$DEP_MAJOR" ] && [ "$PIN_MINOR" -gt $((DEP_MINOR + 1)) ]; then
+        printf '[setup] ERROR: refusing to SKIP a Kanidm release: deployed %s, pinned %s.\n' "$DEPLOYED_TAG" "$PINNED_TAG" >&2
+        printf '        Kanidm upgrades one minor release at a time (MG0008SkipUpgradeAttempted).\n' >&2
+        printf '        Fix: back up, pin deploy/docker-compose.yml to a %s.%s.x tag, run setup.sh, then\n' "$DEP_MAJOR" "$((DEP_MINOR + 1))" >&2
+        printf '        repeat for the next release. See deploy/README.md.\n' >&2
         exit 1
       fi
       log "NOTICE: pinned $PINNED_TAG > deployed $DEPLOYED_TAG — this run will UPGRADE Kanidm (one-way DB migration)."

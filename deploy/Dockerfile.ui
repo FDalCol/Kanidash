@@ -12,6 +12,8 @@ WORKDIR /srv/shenasa
 COPY index.html ./
 COPY css/ ./css/
 COPY js/ ./js/
+# The release zip ships js/config.example.js instead of js/config.js.
+RUN [ -f js/config.js ] || cp js/config.example.js js/config.js
 COPY deploy/Caddyfile.ui /etc/caddy/Caddyfile
 
 EXPOSE 80

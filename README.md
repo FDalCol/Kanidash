@@ -8,7 +8,7 @@
 > [CHANGELOG](CHANGELOG.md) for what the fork adds.
 
 [![Release](https://img.shields.io/badge/release-v1.4.0-blue)](https://github.com/FDalCol/Kanidash/releases)
-[![Kanidm compatibility](https://img.shields.io/badge/Kanidm-1.10.x%20%7C%201.11.x-blueviolet)](#compatibility)
+[![Kanidm compatibility](https://img.shields.io/badge/Kanidm-1.10.x%20%7C%201.11.x%20%7C%201.12.x-blueviolet)](#compatibility)
 [![CI](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml/badge.svg)](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -36,24 +36,26 @@ Kanidm server** through its REST/OIDC/WebAuthn endpoints.
 
 ## Compatibility
 
-**Kanidash v1.4.0 supports Kanidm server `1.10.x` and `1.11.x`** — verified
-by diffing the v1.10.5 and v1.11.0 source trees. The deploy layer pins
-`kanidm/server:1.11.0` by default; `1.10.5` is the verified alternative (see
-`deploy/README.md` "Running Kanidm 1.11"). `deploy/setup.sh` refuses to ever
-roll the pinned image **backwards** below the tag a host already runs —
-Kanidm migrations are one-way.
+**Kanidash v1.4.0 supports Kanidm server `1.10.x`, `1.11.x` and `1.12.x`** —
+checked against the source trees, and by an integration suite that CI runs
+on `1.10.5`, `1.11.2` and `1.12.4`. The deploy layer pins
+`kanidm/server:1.12.4` by default (see `deploy/README.md` "Upgrading
+Kanidm"). **Back up before upgrading Kanidm**: its migrations are one-way, and
+it upgrades one minor release at a time. `deploy/setup.sh` refuses to roll
+the pinned image backwards or to skip a minor release.
 
 | Kanidash | Kanidm server | Status |
 | --- | --- | --- |
 | **v1.4.0** | **1.10.x** (recommended **1.10.5**) | ✅ Supported — every endpoint, auth flow, builtin ACP and error path the UI touches is source-verified against the Kanidm **v1.10.5** tree (file/line evidence in `docs/security-audit-1.0.0.md` and the CHANGELOG) |
-| **v1.4.0** | **1.11.x** (verified **1.11.0**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
+| **v1.4.0** | **1.11.x** (tested **1.11.2**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
 | v1.4.0 | ≤ 1.9.x | ❌ Unsupported — earlier servers lack parts of the 1.10 REST/auth surface this UI relies on (stepped `/v1/auth` passkey flow, `/v1/reauth` write-unlock semantics) |
-| v1.4.0 | ≥ 1.12.x | ⚠️ Unverified — dev series; use *at your own risk* until a Kanidash release states support |
+| **v1.4.0** | **1.12.x** (tested **1.12.4**) | ✅ Supported — same `/v1` routes as 1.11.0. One difference is handled: `entry_managed_by` is returned as a UUID, which the UI translates back to the group name |
+| v1.4.0 | ≥ 1.13.x | ⚠️ Unverified — use *at your own risk* until a Kanidash release states support |
 
 Notes:
 
 - The UI **auto-detects the server version** from the
-  `X-KANIDM-VERSION` response header (present in both 1.10 and 1.11) and
+  `X-KANIDM-VERSION` response header (present in every supported version) and
   shows a live *supported / not supported / not detected* badge in
   **Settings** — you never have to guess what you are talking to.
 - Kanidm Docker tags have **no `v` prefix** (`kanidm/server:1.10.5`, not
@@ -236,12 +238,26 @@ verification checklist.
 
 The SPA is fully static: serve `index.html`, `css/`, `js/` from any web
 server with the headers from `deploy/nginx/*.example` or
-`deploy/Caddyfile.ui`. A container image is available:
+`deploy/Caddyfile.ui`.
+
+The release zip does not contain `js/config.js`, only
+`js/config.example.js`:
+
+- **first installation**: copy it to `js/config.js` and set your URLs
+  (`deploy/setup.sh` does it for you);
+- **upgrade**: extract the new zip over the old files. Your `js/config.js`
+  is kept.
+
+To build a container image, and run it with your configuration:
 
 ```sh
 docker build -f deploy/Dockerfile.ui -t kanidash-ui .
-docker run --rm -p 8080:80 kanidash-ui
+docker run --rm -p 8080:80 \
+  -v "$PWD/config.js:/srv/shenasa/js/config.js:ro" kanidash-ui
 ```
+
+From the first release on, the same image is published as
+`ghcr.io/fdalcol/kanidash-ui:<version>`.
 
 ## Configuration
 
