@@ -86,7 +86,10 @@ jobs:
             echo "::error::A release for $GITHUB_REF_NAME already exists. Delete the draft, then re-run this job."
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+          # v1.4.0-rc.1 and the like must never become the "latest" release.
+          flags=()
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${flags[@]}" \
             --title "Kanidash $GITHUB_REF_NAME" \
             --notes-file "dist/kanidash-$GITHUB_REF_NAME.notes.md" \
             "dist/kanidash-$GITHUB_REF_NAME.zip" \

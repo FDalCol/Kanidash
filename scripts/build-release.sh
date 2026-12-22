@@ -4,6 +4,11 @@
 #
 #   bash scripts/build-release.sh           # kanidash-vX.Y.Z.zip, .sha256, notes
 #   bash scripts/build-release.sh v1.4.0    # same, after checking the tag
+#   bash scripts/build-release.sh v1.4.0-rc.1   # release candidate of 1.4.0
+#
+# The tag must be the version in package.json, or a release candidate of that
+# same version. The files keep the final version number, so a candidate that
+# passes its test can be tagged vX.Y.Z on the very same commit.
 #
 # The zip holds every tracked file at its root, with one difference:
 # js/config.js is shipped as js/config.example.js. Extracting a new version
@@ -25,15 +30,25 @@ section() { # changelog heading — prints the text below it
     on { print }'
 }
 
+TAG="v$VERSION"
+RC_NOTE=
 if [ $# -gt 0 ]; then
-  [ "$1" = "v$VERSION" ] || die "tag $1 does not match package.json version $VERSION"
+  if [ "$1" != "$TAG" ]; then
+    RC=${1#"$TAG-rc."}
+    [ "$1" = "$TAG-rc.$RC" ] && [[ $RC =~ ^[1-9][0-9]*$ ]] \
+      || die "tag $1 does not match package.json version $VERSION (expected $TAG or $TAG-rc.N)"
+    RC_NOTE="⚠️ **Release candidate $RC of $VERSION, for testing only.**
+
+"
+  fi
+  TAG=$1
   [ -z "$(section Unreleased | tr -d '[:space:]')" ] \
     || die "CHANGELOG [Unreleased] is not empty: move its entries under [$VERSION]"
 fi
 CHANGES=$(section "$VERSION")
 [ -n "$CHANGES" ] || die "CHANGELOG has no [$VERSION] section"
 
-NAME="kanidash-v$VERSION"
+NAME="kanidash-$TAG"
 mkdir -p dist
 
 # Rename the file in a separate index: the working tree and the real index
@@ -49,7 +64,7 @@ unset GIT_INDEX_FILE
 (cd dist && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
 
 cat > "dist/$NAME.notes.md" <<NOTES
-**Installing from the zip**: copy \`js/config.example.js\` to \`js/config.js\`
+${RC_NOTE}**Installing from the zip**: copy \`js/config.example.js\` to \`js/config.js\`
 and set your URLs (\`deploy/setup.sh\` does it for you).
 
 **Upgrading**: extract the zip over the installation. It contains no

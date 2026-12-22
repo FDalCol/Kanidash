@@ -44,15 +44,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/build-release.sh
+      - name: Only the exact version, or a candidate of it, is a valid tag
+        run: |
+          v=v$(node -p "require('./package.json').version")
+          mismatch() { bash scripts/build-release.sh "$1" 2>&1 | grep -q 'does not match package.json'; }
+          for tag in v0.0.1 v0.0.1-rc.1 "${v#v}" "$v-rc" "$v-rc." "$v-rc.0" "$v-rc.x" "$v-rc.1.2" "$v-beta.1" "$v.1" "x$v-rc.1"; do
+            mismatch "$tag" || { echo "::error::tag $tag was accepted"; exit 1; }
+          done
+          for tag in "$v" "$v-rc.1" "$v-rc.12"; do
+            ! mismatch "$tag" || { echo "::error::tag $tag was refused"; exit 1; }
+          done
       - name: Fresh install, then upgrade over it
         run: |
-          mkdir site && unzip -q dist/kanidash-*.zip -d site
+          zip=dist/kanidash-v$(node -p "require('./package.json').version").zip
+          mkdir site && unzip -q "$zip" -d site
           test ! -e site/js/config.js
           cmp js/config.js site/js/config.example.js
           docker build -q -f site/deploy/Dockerfile.ui -t kanidash-ui:zip site
           docker run --rm kanidash-ui:zip cmp /srv/shenasa/js/config.js /srv/shenasa/js/config.example.js
           echo '// site config' > site/js/config.js
-          unzip -qo dist/kanidash-*.zip -d site
+          unzip -qo "$zip" -d site
           test "$(cat site/js/config.js)" = '// site config'
 
   integration:

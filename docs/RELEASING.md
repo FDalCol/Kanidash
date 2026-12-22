@@ -42,7 +42,8 @@ git push origin vX.Y.Z
 
 The tag starts `.github/workflows/release.yml`, which:
 
-1. checks that the tag matches `package.json` and the CHANGELOG;
+1. checks that the tag matches `package.json` (or is a candidate of that
+   version, see below) and the CHANGELOG;
 2. runs every CI check again, integration on all Kanidm versions included;
 3. builds `kanidash-vX.Y.Z.zip` and its `.sha256`;
 4. pushes the UI image `ghcr.io/fdalcol/kanidash-ui` with the tags `X.Y.Z`
@@ -60,6 +61,24 @@ Then, by hand:
 
 Never move a pushed tag. If the draft is wrong, delete it and either re-run
 the `Draft release` job or prepare a new version.
+
+### Release candidates
+
+To try the real files before the release, tag a candidate first:
+
+```sh
+git tag -a vX.Y.Z-rc.1 -m "Kanidash vX.Y.Z-rc.1"
+git push origin vX.Y.Z-rc.1
+```
+
+`package.json` and the CHANGELOG already say `X.Y.Z`: the suffix is only in the
+tag. The script accepts exactly `vX.Y.Z` or `vX.Y.Z-rc.N` for the version in
+`package.json`, nothing else. The zip, the image tag and the draft carry the
+candidate's name, the draft is marked as a pre-release, and the image tag `X.Y`
+does not move.
+
+If the candidate is good, put `vX.Y.Z` on **the same commit**: what you publish
+is what you tested. Otherwise fix it on `main` and tag `rc.2`.
 
 ### js/config.js and the zip
 

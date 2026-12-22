@@ -1479,6 +1479,7 @@ async function main() {
     assertIncludes(rel, "tags: ['v*']", 'runs on version tags');
     assert(!/branches:|pull_request|workflow_dispatch/.test(rel), 'and on nothing else');
     assertIncludes(rel, 'gh release create "$GITHUB_REF_NAME" --draft', 'the release is a draft');
+    assertIncludes(rel, '*-*) flags+=(--prerelease)', 'a version with "-" is a pre-release');
     assert(/^permissions: \{\}$/m.test(rel), 'no permission by default');
     assertEq((rel.match(/: write$/gm) || []).length, 2, 'two write permissions: packages (image) and contents (draft)');
     assertIncludes(rel, 'uses: ./.github/workflows/ci.yml', 'a tag runs the same checks as CI');
