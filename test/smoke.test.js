@@ -16,7 +16,8 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
-const JS_FILES = ['config.js', 'i18n.js', 'store.js', 'validation.js', 'qrcode.js',
+const HOST_SCRIPTS = require('./host-script-variants.js');
+const JS_FILES = ['config.js', 'i18n.js', 'store.js', 'validation.js', 'hostscript.js', 'qrcode.js',
   'api.js', 'ui.js', 'auth.js', 'pages.js', 'app.js'];
 
 let passed = 0;
@@ -1511,7 +1512,7 @@ async function main() {
       'deploy/docker-compose.yml', 'deploy/server.toml.example', 'deploy/Caddyfile.example',
       'deploy/Caddyfile.ui', 'deploy/Dockerfile.ui',
       'deploy/nginx/single-origin.conf.example', 'deploy/nginx/two-domain.conf.example',
-      'docs/ROADMAP.md', 'docs/USER-GUIDE.md', 'docs/APPS.md',
+      'js/host-enroll.sh', 'docs/ROADMAP.md', 'docs/USER-GUIDE.md', 'docs/APPS.md',
       'docs/GITHUB-RELEASE-v1.3.0.md', 'docs/RELEASE-NOTES-v1.3.0.md'].concat(JS_FILES.map((f) => 'js/' + f));
     for (const f of files) {
       const m = readFile(f).match(/avvalman|fastcreate/i);
@@ -1529,6 +1530,85 @@ async function main() {
       const m = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.exec(text);
       if (m) throw new Error(`${f} contains Persian/Arabic character U+${m[0].charCodeAt(0).toString(16)}`);
     }
+  });
+
+  const HOST_GROUP = { uuid: '00000000-1111-4222-8333-444444444444', name: 'linux_users', gid: '20003' };
+  const hostVariants = HOST_SCRIPTS.variants('https://idm.example.test', HOST_GROUP);
+
+  await test('host script: every combination fills in its settings and nothing else', () => {
+    const template = HOST_SCRIPTS.template().replace(/\r\n/g, '\n');
+    const split = (s) => /^([\s\S]*# >>> settings\n)([\s\S]*)(# <<< settings\n[\s\S]*)$/.exec(s);
+    const base = split(template);
+    const names = base[2].match(/^[A-Z_]+(?==)/gm).join();
+    assertEq(hostVariants.length, 8, 'mode x SSH passwords x sudo');
+    for (const v of hostVariants) {
+      const out = split(env.HostScript.build(template.replace(/\n/g, '\r\n'), v.options));
+      assertEq(out[1] + out[3], base[1] + base[3], v.name + ': the rest of the script is the template, without CR');
+      assertEq(out[2].match(/^[A-Z_]+(?==)/gm).join(), names, v.name + ': same settings as the template');
+      const has = (line) => assertIncludes('\n' + out[2], '\n' + line + '\n', v.name);
+      const key = v.name.startsWith('key-');
+      const noSsh = v.name.includes('-nosshpw-');
+      const sudo = v.name.endsWith('-sudo');
+      has("KANIDM_URL='https://idm.example.test'");
+      has(`ACCESS_MODE='${key ? 'key' : 'password'}'`);
+      has(`DISABLE_SSH_PASSWORDS='${noSsh ? 'yes' : 'no'}'`);
+      has(`SUDO_GID='${sudo ? '20003' : ''}'`);
+      has(`SUDO_GROUP_NAME='${sudo ? 'linux_users' : ''}'`);
+      has("LOGIN_GROUPS=('" + v.options.groups.map((g) => g.uuid).join("' '") + "')");
+      has("LOGIN_GROUP_NAMES=('" + v.options.groups.map((g) => g.name).join("' '") + "')");
+      has(`DEFAULT_SHELL='${v.options.shell}'`);
+      has(`HOME_ATTR='${v.options.homeAttr}'`);
+      has(`HOME_ALIAS='${v.options.homeAlias}'`);
+    }
+  });
+
+  await test('host script: hostile values are refused, and quoted if they got through', () => {
+    const hostile = HOST_SCRIPTS.HOSTILE.concat(['a\nb', 'x\u0000']);
+    const good = hostVariants[1].options;
+    assert(env.HostScript.validate(good).ok, 'control: the options are valid');
+    for (const value of hostile) {
+      const cases = {
+        serverUrl: 'https://idm.example.test' + (value || '/'), mode: value, shell: value === '' ? '' : '/bin/' + value,
+        homeAttr: value, homeAlias: value,
+        groups: [Object.assign({}, HOST_GROUP, { name: value })],
+        sudoGroup: Object.assign({}, HOST_GROUP, { gid: value })
+      };
+      for (const field of Object.keys(cases)) {
+        // Plain characters in a path and in a host name, not dangerous ones.
+        if (value === '-n' && (field === 'shell' || field === 'serverUrl')) continue;
+        const o = Object.assign({}, good, { [field]: cases[field] });
+        assert(env.HostScript.validate(o).errors[field], field + ' refuses ' + JSON.stringify(value));
+        let built = true;
+        try { env.HostScript.build(HOST_SCRIPTS.template(), o); } catch (e) { built = false; }
+        assert(!built, 'no script for ' + field + ' ' + JSON.stringify(value));
+      }
+      if (/[\n\u0000]/.test(value)) continue;
+      const q = env.HostScript.quote(value);
+      assert(/^'[^']*'(\\''[^']*')*$/.test(q), 'only whole single-quoted parts: ' + q);
+      assertEq(q.slice(1, -1).replace(/'\\''/g, "'"), value, 'the value is unchanged');
+    }
+    assert(!env.HostScript.validate(Object.assign({}, good, { groups: [] })).ok, 'at least one group');
+    assert(!env.HostScript.validate(Object.assign({}, good, { groups: [{ uuid: "x'", name: 'ok' }] })).ok, 'group id checked');
+    assert(!env.HostScript.validate(Object.assign({}, good, { serverUrl: 'http://idm.example.test' })).ok, 'https only');
+    assert(!env.HostScript.validate(Object.assign({}, good, { sudoGroup: { name: 'a', gid: '61500' } })).ok, 'system number refused');
+    for (const bad of ['<!DOCTYPE html>', '#!/usr/bin/env bash\n', HOST_SCRIPTS.template().replace('# <<< settings', '')]) {
+      let error = '';
+      try { env.HostScript.build(bad, good); } catch (e) { error = e.message; }
+      assertIncludes(error, 'js/host-enroll.sh', 'a wrong template is refused');
+    }
+  });
+
+  await test('host script: safety rules of the template', () => {
+    const s = HOST_SCRIPTS.template();
+    assertIncludes(s, 'AuthorizedKeysCommand $KEYS_COMMAND %U', 'user number, not name');
+    assertIncludes(s, "KEYS_COMMAND='/usr/sbin/kanidm_ssh_authorizedkeys'", 'through kanidm-unixd');
+    assertNotIncludes(s, 'authorizedkeys_direct', 'never the direct variant');
+    assertNotIncludes(s, 'NOPASSWD', 'sudo always asks');
+    assertIncludes(s, 'EA20E95D68A65191FE8CE79576CC814060B23E66', 'repository key pinned');
+    assertIncludes(s, 'signed-by=$KEYRING', 'key valid for this repository only');
+    assert(!/systemctl (restart|stop) ssh/.test(s), 'the SSH server is reloaded, never restarted');
+    assert(!/curl [^\n]*(-k\b|--insecure)/.test(s), 'TLS is always verified');
+    assertIncludes(s, '{"init":"anonymous"}', 'only the public anonymous account');
   });
 
   // ------------------------------------------------------------------
@@ -1549,7 +1629,8 @@ async function main() {
       'group detail service-account members', 'group detail service-account listing denied',
       'dashboard service-account + POSIX cards', 'dashboard service-account list denied',
       'dashboard members-per-group bars', 'dashboard members-per-group empty',
-      'settings compatibility check', 'settings compatibility check abort']) skip(n, 'jsdom missing');
+      'settings compatibility check', 'settings compatibility check abort',
+      'enroll page script', 'enroll page gating', 'enroll page errors']) skip(n, 'jsdom missing');
   }
 
   if (JSDOM) {
@@ -1893,6 +1974,101 @@ async function main() {
       assertNotIncludes(nav.innerHTML, '#/invites', 'no invitations nav item');
       assertNotIncludes(nav.innerHTML, '#/recycle', 'recycle hidden for idm_admins (needs idm_recycle_bin_admins)');
       assertIncludes(nav.innerHTML, '#/settings', 'settings listed for a signed-in admin');
+      dom.window.close();
+    });
+
+    async function enrollPage(roles, groups, version) {
+      const dom = makeDom(roles);
+      const w = dom.window;
+      w.Api.hasClass = env.Api.hasClass;
+      w.Api.listGroups = async () => groups;
+      w.fetch = async (url) => ({ ok: url === 'js/host-enroll.sh', text: async () => HOST_SCRIPTS.template() });
+      if (version) w.Store.serverVersion = version;
+      w.location.hash = '#/enroll';
+      w.App.route();
+      await sleep(20);
+      return { dom, w, view: w.document.getElementById('view') };
+    }
+    const posixGroup = (name, n) => ({ attrs: { name: [name], class: ['group', 'posixgroup'], gidnumber: [String(20000 + n)],
+      uuid: ['00000000-1111-4222-8333-44444444444' + n] } });
+
+    await test('enroll: the page builds the script for the chosen options', async () => {
+      const { dom, w, view } = await enrollPage(['idm_unix_admins'],
+        [posixGroup('ops', 2), posixGroup('linux_users', 1), { attrs: { name: ['plain'], class: ['group'], uuid: ['x'] } }], '1.12.4');
+      let copied = null;
+      let file = null;
+      w.Ui.copyText = (s) => { copied = s; };
+      w.Ui.download = (name, text) => { file = { name, text }; };
+      const q = (s) => view.querySelector(s);
+      const change = (el, prop, value) => { el[prop] = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
+      const submit = async () => { q('[data-enroll-generate]').click(); await sleep(20); };
+      assertIncludes(w.document.querySelector('nav.sidebar').innerHTML, '#/enroll', 'nav entry');
+      assertEq(q('[name=serverUrl]').value, 'https://idm.example.test', 'server from the configuration');
+      assertEq([...view.querySelectorAll('[name=groups]')].map((b) => b.parentNode.textContent.trim()).join(), 'linux_users,ops', 'POSIX groups only');
+      assertEq(q('[name=mode]:checked').value, 'key', 'SSH key only by default');
+      assert(!q('[name=disableSshPasswords]').checked, 'SSH passwords stay on by default');
+      assertEq(q('[name=sudoGroup]').value, '', 'no sudo by default');
+      assertEq(q('[name=homeAttr]').value + q('[name=homeAlias]').value, 'uuidspn', 'Kanidm defaults');
+      assertIncludes(view.textContent, 'one account only', 'number warning');
+
+      await submit();
+      assert(!q('[data-enroll-script]'), 'no script without a group');
+      assertIncludes(q('.error-text').textContent, 'at least one group', 'error shown');
+      change(q('[name=groups]'), 'checked', true);
+      await submit();
+      const first = q('[data-enroll-script]').textContent;
+      assertIncludes(first, "LOGIN_GROUP_NAMES=('linux_users')\nDISABLE_SSH_PASSWORDS='no'\nSUDO_GID=''", 'defaults');
+      q('[data-enroll-copy]').click();
+      q('[data-enroll-download]').click();
+      assertEq(copied, first, 'copied as shown');
+      assertEq(file.name + file.text, 'host-enroll.sh' + first, 'downloaded as shown');
+
+      const warning = q('[data-enroll-sudo-warning]');
+      assert(warning.classList.contains('hidden'), 'no sudo warning yet');
+      change(q('[name=sudoGroup]'), 'value', '1');
+      assert(!q('[data-enroll-script]'), 'a change removes the old script');
+      assert(!warning.classList.contains('hidden'), 'sudo without a password: warning');
+      change(q('[name=mode][value=password]'), 'checked', true);
+      assert(warning.classList.contains('hidden'), 'no warning with passwords');
+      change(q('[name=disableSshPasswords]'), 'checked', true);
+      await submit();
+      assertIncludes(q('[data-enroll-script]').textContent, "DISABLE_SSH_PASSWORDS='yes'\nSUDO_GID='20002'\nSUDO_GROUP_NAME='ops'", 'choices');
+      assert(!view.querySelector('[style], script'), 'CSP: nothing inline');
+      for (const el of view.querySelectorAll('input:not([type=checkbox]):not([type=radio]), select')) {
+        assert(view.querySelector('label[for="' + el.id + '"]'), 'label for ' + el.name);
+      }
+      dom.window.close();
+    });
+
+    await test('enroll: hidden without the role, stopped on an old server or without groups', async () => {
+      let p = await enrollPage(['idm_people_admins'], [posixGroup('ops', 1)], '1.12.4');
+      assertNotIncludes(p.w.document.querySelector('nav.sidebar').innerHTML, '#/enroll', 'no nav entry');
+      assert(!p.view.querySelector('form'), 'no form');
+      p.dom.window.close();
+      p = await enrollPage(['idm_unix_admins'], [posixGroup('ops', 1)], '1.10.5');
+      assertIncludes(p.view.querySelector('[data-enroll-blocked]').textContent, '1.10.5', 'old server named');
+      assert(!p.view.querySelector('form'), 'no form on an old server');
+      p.dom.window.close();
+      p = await enrollPage(['idm_unix_admins'], [], '1.12.4');
+      assertIncludes(p.view.querySelector('[data-enroll-blocked]').textContent, 'POSIX', 'no group');
+      p.dom.window.close();
+    });
+
+    await test('enroll: bad shell and missing template give an error, never a script', async () => {
+      const { dom, w, view } = await enrollPage(['idm_unix_admins'], [posixGroup('ops', 1)], '1.12.4');
+      view.querySelector('[name=groups]').checked = true;
+      const shell = view.querySelector('[name=shell]');
+      shell.value = "/bin/sh'; <img src=x onerror=alert(1)>";
+      view.querySelector('[data-enroll-generate]').click();
+      await sleep(20);
+      assertIncludes(view.querySelector('.error-text').textContent, 'absolute path', 'shell refused');
+      assert(w.document.activeElement === shell, 'focus on the field');
+      shell.value = '/bin/bash';
+      w.fetch = async () => ({ ok: true, text: async () => '<!DOCTYPE html>' });
+      view.querySelector('[data-enroll-generate]').click();
+      await sleep(20);
+      assert(!view.querySelector('[data-enroll-script]') && !view.querySelector('img'), 'no script');
+      assertIncludes(w.document.body.textContent, 'js/host-enroll.sh is missing', 'reason shown');
       dom.window.close();
     });
 

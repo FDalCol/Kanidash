@@ -27,6 +27,15 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  host-script:
+    name: Host enrolment script (ShellCheck, quoting)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test/host-script-variants.js host-scripts
+      - run: shellcheck --version && shellcheck js/host-enroll.sh test/host-enroll.sh host-scripts/*.sh
+      - run: bash host-scripts/quoting.sh
+
   docker-build:
     name: UI container image builds
     runs-on: ubuntu-latest

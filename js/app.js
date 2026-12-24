@@ -50,6 +50,7 @@
       { hash: '#/reports', label: t('nav.reports'), show: global.Store.canManagePeople() },
       { hash: '#/apps', label: t('nav.apps'), show: global.Store.canManageOauth2() },
       { hash: '#/svcaccounts', label: t('nav.svcaccounts'), show: global.Store.canManageServiceAccounts() },
+      { hash: '#/enroll', label: t('nav.enroll'), show: global.Store.canManageUnix() },
       { hash: '#/recycle', label: t('nav.recycle'), show: global.Store.canRecycleBin() },
       { hash: '#/sessions', label: t('nav.sessions'), show: true },
       { hash: '#/profile', label: t('nav.profile'), show: true },
@@ -302,6 +303,7 @@
         return void (seg[1] ? global.Pages.appDetail(main, seg[1]) : global.Pages.apps(main));
       case 'svcaccounts':
         return void (seg[1] ? global.Pages.serviceAccountDetail(main, seg[1]) : global.Pages.serviceAccounts(main));
+      case 'enroll': return void global.Pages.enrollHost(main);
       case 'recycle': return void global.Pages.recycle(main);
       case 'sessions': return void global.Pages.sessions(main);
       case 'profile': return void global.Pages.profile(main);

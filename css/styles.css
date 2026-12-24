@@ -146,6 +146,12 @@ textarea.input { resize: vertical; }
 .error-text { margin-top: var(--space-1); font-size: 0.88em; color: var(--danger); }
 .field-error .input { border-color: var(--danger); }
 .check { display: inline-flex; gap: var(--space-2); align-items: center; margin-top: var(--space-3); cursor: pointer; }
+.choice-group { border: 0; margin: 0 0 var(--space-4); padding: 0; min-width: 0; }
+.choice-group .check { display: flex; align-items: baseline; margin-top: var(--space-2); }
+.choice-list { max-height: 220px; overflow-y: auto; }
+.notice-warn { border-left: 3px solid var(--warning); background: var(--bg-sunken); border-radius: var(--radius-sm); padding: var(--space-3); margin: 0 0 var(--space-4); }
+.script-box { max-height: 420px; white-space: pre; font-family: var(--mono); }
+.script-steps li { margin-bottom: var(--space-3); }
 .inline-form { display: flex; gap: var(--space-2); margin-top: var(--space-3); align-items: center; }
 .inline-form .input { width: auto; flex: 1; }
 .scim-input { font-family: var(--mono); font-size: 0.9em; }
