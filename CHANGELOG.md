@@ -25,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   web server must also serve the new file `js/host-enroll.sh`.
   Tested by hand on Debian 13, in an LXC container and in a VM, with Kanidm
   1.12.4: it works correctly. Ubuntu and Debian 12 are checked in CI only.
+- **Theme button** in the top bar: switches between light, dark and auto from
+  any page. It saves the theme alone in the browser: the other settings keep
+  following the values in `js/config.js`.
 - **Development only**: CI runs ShellCheck on the script in every combination
   of the options, and dry-runs it against a real Kanidm in containers of all
   five distributions. On Debian 13 and Ubuntu 24.04 it also runs it for real,

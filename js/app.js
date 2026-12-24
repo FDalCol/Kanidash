@@ -34,7 +34,39 @@
       }
     }
     doc().documentElement.setAttribute('data-theme', applied);
+    showTheme(mode);
   };
+
+  var THEMES = ['light', 'dark', 'auto'];
+  var THEME_ICONS = { light: '☀', dark: '☾', auto: '◐' };
+
+  // The button in the top bar and the menu in Settings show the same value.
+  // The button is updated in place, so that it keeps the keyboard focus.
+  function showTheme(mode) {
+    if (THEMES.indexOf(mode) < 0) mode = 'light'; // unknown value in config.js
+    var next = THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
+    var btn = doc().querySelector('[data-theme-toggle]');
+    if (btn) {
+      var label = t('theme.toggle', { theme: t('settings.theme.' + mode), next: t('settings.theme.' + next) });
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.querySelector('[data-theme-icon]').textContent = THEME_ICONS[mode];
+      btn.querySelector('[data-theme-name]').textContent = t('settings.theme.' + mode);
+    }
+    var menu = doc().querySelector('[data-settings-form] [name=theme]');
+    if (menu) menu.value = mode;
+  }
+
+  function nextTheme() {
+    var mode = THEMES[(THEMES.indexOf(global.ShenaConfig.theme()) + 1) % THEMES.length];
+    global.SHENASA_CONFIG.theme = mode;
+    App.applyTheme(mode);
+    try {
+      global.ShenaConfig.saveTheme(mode);
+    } catch (e) {
+      global.Ui.toast(t('theme.notSaved'), 'info');
+    }
+  }
 
   // ----------------------------------------------------------------------
   // Navigation definition (RBAC-gated UI only; server enforces real authZ)
@@ -228,6 +260,8 @@
       '<span class="topbar-brand">' + esc(t('app.title')) + '</span>' +
       '<span class="toolbar-spacer"></span>' +
       scopeChipHtml() +
+      '<button type="button" class="btn btn-ghost btn-sm theme-toggle" data-theme-toggle>' +
+      '<span data-theme-icon aria-hidden="true"></span> <span class="theme-name" data-theme-name></span></button>' +
       '<span class="topbar-user">' + esc(user.display_name || user.name || '') + '</span>' +
       '</header>';
 
@@ -240,6 +274,8 @@
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     bindStepUp(root);
+    showTheme(global.ShenaConfig.theme());
+    root.querySelector('[data-theme-toggle]').addEventListener('click', nextTheme);
     // Each route = user activity; (re)arm the idle watchdog here.
     bindIdleEvents();
     armIdleWatch();
