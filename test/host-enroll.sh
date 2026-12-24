@@ -117,6 +117,14 @@ no_run() { # answers script — a run that must stop, and leave the host alone
   snapshot | diff /tmp/before - || fail 'a stopped run changed the host'
 }
 
+# Another AuthorizedKeysCommand that is in use now is named.
+printf 'AuthorizedKeysCommand /usr/bin/true %%u\nAuthorizedKeysCommandUser nobody\n' > /etc/ssh/sshd_config.d/50-test.conf
+bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with another AuthorizedKeysCommand'
+has 'WARNING: this AuthorizedKeysCommand will no longer be used: /usr/bin/true %u'
+rm /etc/ssh/sshd_config.d/50-test.conf
+bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run without another AuthorizedKeysCommand'
+hasnt 'this AuthorizedKeysCommand will no longer be used'
+
 # Emergency access, with this system's accounts and sudo.
 no_access='No local account can become root if Kanidm does not work'
 emergency() { # expected label

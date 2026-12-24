@@ -139,7 +139,8 @@ check_host() {
     || die "/etc/ssh/sshd_config does not include /etc/ssh/sshd_config.d/*.conf"
   prepare_sshd_dir
   sshd -t || die "the current SSH server configuration is not valid; fix it first"
-  other=$(sshd -T | sed -n 's/^authorizedkeyscommand //p')
+  # Newer OpenSSH versions print the names with capital letters.
+  other=$(sshd -T | sed -n 's/^authorizedkeyscommand //Ip')
   case "$other" in
     ''|none|"$KEYS_COMMAND "*) ;;
     *) warn "this AuthorizedKeysCommand will no longer be used: $other" ;;
@@ -203,7 +204,7 @@ shadow_state() { # name — prints "password", "locked" or "expired"
 
 has_ssh_key() { # name home — in one of the files the SSH server reads
   local file files=()
-  read -r -a files <<< "$(sshd -T | sed -n 's/^authorizedkeysfile //p')"
+  read -r -a files <<< "$(sshd -T | sed -n 's/^authorizedkeysfile //Ip')"
   for file in ${files[@]+"${files[@]}"}; do
     file=${file//%h/$2}
     file=${file//%u/$1}
