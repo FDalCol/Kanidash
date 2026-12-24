@@ -108,5 +108,52 @@ choose 1.12.4 1.12.10-1
 choose 1.13.1 1.13.0-1
 choose 1.14.0 1.13.0-1
 choose 2.13.0 ''
+
+# The package pins, with this system's apt: a simulated upgrade of a host with
+# FROM installed, while the repository offers the other versions.
+APT=/tmp/apt
+mkdir -p "$APT/lists/partial" "$APT/cache"
+ARCH=$(dpkg --print-architecture)
+printf 'deb [arch=%s trusted=yes] %s test stable\n' "$ARCH" "$PPA_URL" > "$APT/sources.list"
+entries() { # version [status line]
+  local name depends
+  for name in "${PACKAGES[@]}"; do
+    depends=''
+    [ "$name" != kanidm-unixd ] || depends="Depends: libpam-kanidm (= $1), libnss-kanidm (= $1)"$'\n'
+    printf 'Package: %s\n%sVersion: %s\nArchitecture: %s\nMaintainer: test\n%sFilename: a\nSize: 1\nDescription: test\n\n' \
+      "$name" "${2:-}" "$1" "$ARCH" "$depends"
+  done
+}
+upgrade() { # command from offered... — prints the new versions
+  local command=$1 from=$2 version
+  shift 2
+  entries "$from" $'Status: install ok installed\n' > "$APT/status"
+  for version in "$@"; do entries "$version"; done \
+    > "$APT/lists/kanidm.github.io_kanidm%5fppa_dists_test_stable_binary-${ARCH}_Packages"
+  rm -f "$APT"/cache/*.bin
+  apt-get -s -o Dir::State::lists="$APT/lists" -o Dir::State::status="$APT/status" \
+    -o Dir::Etc::sourcelist="$APT/sources.list" -o Dir::Etc::sourceparts=/dev/null \
+    -o Dir::Etc::preferences="$APT/preferences" -o Dir::Etc::preferencesparts=/dev/null \
+    -o Dir::Cache="$APT/cache" "$command" > /tmp/out 2>&1 || die "apt-get $command"
+  sed -n 's/^Inst \([^ ]*\) \[[^]]*\] (\([^ ]*\) .*/\1=\2/p' /tmp/out | sort | tr '\n' ' '
+}
+all_at() { [ -z "$1" ] || printf 'kanidm-unixd=%s libnss-kanidm=%s libpam-kanidm=%s ' "$1" "$1" "$1"; }
+pins() { # minor from expected offered...
+  local minor=$1 from=$2 expected=$3 command got
+  shift 3
+  if [ "$minor" = none ]; then : > "$APT/preferences"; else package_pins "$minor" > "$APT/preferences"; fi
+  for command in upgrade dist-upgrade; do
+    got=$(upgrade "$command" "$from" "$@")
+    [ "$got" = "$(all_at "$expected")" ] || die "pin $minor, $command from $from with $*: got '$got'"
+  done
+}
+pins 12 1.12.3-1 1.12.4-1 1.12.3-1 1.12.4-1 1.13.0-1
+pins 12 1.12.3-1 1.12.10-1 1.12.4-1 1.12.10-1 1.13.0-1 1.20.0-1
+pins 11 1.11.3-1 1.11.4-1 1.11.4-1 1.12.4-1
+pins 12 1.12.4-1 '' 1.12.4-1 1.13.0-1
+pins 12 1.12.4-1 '' 1.13.0-1 1.14.0-1
+# Without the pins the same upgrade does change the minor version.
+pins none 1.12.3-1 1.13.0-1 1.12.4-1 1.13.0-1
+
 trap - EXIT
 printf 'passed\n'

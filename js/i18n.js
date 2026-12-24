@@ -496,7 +496,7 @@
     'enroll.step.dry': 'See what it would change:',
     'enroll.step.session': 'Open a second root session on the host and keep it open. Then run the script:',
     'enroll.step.test': 'Test a new login before closing the root sessions. To undo the last run:',
-    'enroll.step.again': 'Run the script again after every Kanidm upgrade. To check only the account numbers at any time:',
+    'enroll.step.again': 'Run the script again after upgrading Kanidm to a new minor version, for example from 1.12 to 1.13. To check only the account numbers at any time:',
     'enroll.error.url': 'The server address must be https, without a path. Change the API URL in Settings.',
     'enroll.error.groups': 'Choose at least one group.',
     'enroll.error.shell': 'Enter an absolute path, such as /bin/bash, with letters, digits, dots, hyphens and underscores only.',

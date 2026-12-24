@@ -325,9 +325,11 @@ and, with a sudo group, `/etc/sudoers.d/kanidm-host-enroll`.
 
 **Afterwards**
 
-- **After a Kanidm upgrade, run the script again.** Until then the packages
-  stay on their minor version, so that the client never becomes newer than the
-  server.
+- **After upgrading Kanidm to a new minor version** (for example from 1.12 to
+  1.13), **run the script again.** Until then `apt upgrade` installs only the
+  patches of the current minor version (from 1.12.3 to 1.12.4), so that the
+  client never becomes newer than the server. Install these patches regularly:
+  automatic updates usually do not cover this repository.
 - A package update may ask what to do with `/etc/kanidm/unixd` or
   `10-kanidm.conf`: keep the installed version.
 - With "SSH key only", the script puts its own PAM profile in place of the one

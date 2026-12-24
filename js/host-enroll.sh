@@ -358,6 +358,25 @@ Session:
 EOF
 }
 
+# Patch releases of the minor version install as usual; the next minor waits
+# until the script runs again.
+package_pins() { # minor
+  cat <<EOF
+Explanation: ${MANAGED_NOTE#\# }
+Explanation: Patches of 1.$1 are installed. A new minor version is not, because
+Explanation: the client must not become newer than the server: after upgrading
+Explanation: Kanidm to a new minor version, run the script again.
+Package: ${PACKAGES[*]}
+Pin: version 1.$1.*
+Pin-Priority: 990
+
+Explanation: Nothing else is installed from this repository on its own.
+Package: *
+Pin: origin "kanidm.github.io"
+Pin-Priority: 100
+EOF
+}
+
 stage_files() {
   local i minor
   minor=$(version_part "$CLIENT_VERSION" 1)
@@ -366,19 +385,7 @@ stage_files() {
 $MANAGED_NOTE
 deb [arch=$OS_ARCH signed-by=$KEYRING] $PPA_URL $OS_CODENAME stable
 EOF
-  stage_file "$PINNING" <<EOF
-Explanation: ${MANAGED_NOTE#\# }
-Explanation: The client must not become newer than the server.
-Explanation: After a Kanidm upgrade, run the script again.
-Package: ${PACKAGES[*]}
-Pin: version 1.$minor.*
-Pin-Priority: 990
-
-Explanation: Nothing else is installed from this repository on its own.
-Package: *
-Pin: origin "kanidm.github.io"
-Pin-Priority: 100
-EOF
+  package_pins "$minor" | stage_file "$PINNING"
   # An existing client configuration for the same server is left alone.
   if ! grep -Eqs "^[[:space:]]*uri[[:space:]]*=[[:space:]]*[\"']${KANIDM_URL//./\\.}/?[\"']" "$CLIENT_CONFIG"; then
     stage_file "$CLIENT_CONFIG" <<EOF
