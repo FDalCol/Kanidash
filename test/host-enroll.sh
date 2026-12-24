@@ -122,6 +122,15 @@ no_access='No local account can become root if Kanidm does not work'
 emergency() { # expected label
   bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail "$2"
   if [ -n "$1" ]; then
+    if ! grep -qF "Local accounts that can become root without Kanidm: $1" /tmp/out; then
+      { echo '--- accounts, keys and sudo'
+        grep -E '^(root|admin1):' /etc/passwd /etc/shadow
+        ls -la ~admin1/.ssh
+        sshd -T | grep -i '^authorizedkeys'
+        dpkg-query -W 'sudo*' openssh-server
+        LC_ALL=C sudo -l -U admin1 < /dev/null; echo "sudo: $?"
+      } >> /tmp/out 2>&1 || true
+    fi
     has "Local accounts that can become root without Kanidm: $1" "$2"
     hasnt 'no local account can become root' "$2"
   else
@@ -182,10 +191,11 @@ profiles=0
 mkdir /tmp/packages
 while read -r version; do
   (cd /tmp/packages && apt-get download "libpam-kanidm=$version") > /tmp/out 2>&1 || fail "download of libpam-kanidm $version"
-  dpkg-deb --fsys-tarfile /tmp/packages/*.deb | tar -xO ./usr/share/pam-configs/kanidm > /tmp/profile \
-    || fail "no PAM profile in libpam-kanidm $version"
+  dpkg-deb -c /tmp/packages/*.deb >> /tmp/out
+  dpkg-deb -x /tmp/packages/*.deb /tmp/packages/files
+  cp /tmp/packages/files/usr/share/pam-configs/kanidm /tmp/profile || fail "no PAM profile in libpam-kanidm $version"
   diff /tmp/known-profile /tmp/profile || fail "the PAM profile of libpam-kanidm $version is not the known one"
-  rm /tmp/packages/*.deb
+  rm -r /tmp/packages/*
   profiles=$((profiles + 1))
 done < <(apt-cache madison libpam-kanidm | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' | sort -u)
 [ "$profiles" -gt 0 ] || fail 'no libpam-kanidm in the repository'
