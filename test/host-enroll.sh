@@ -14,14 +14,15 @@
 set -euo pipefail
 
 fail() { printf 'FAILED: %s\n' "$*" >&2; [ ! -f /tmp/out ] || cat /tmp/out >&2; exit 1; }
+trap 'echo "FAILED at line $LINENO" >&2' ERR
 has() { grep -qF -- "$1" /tmp/out || fail "\"$1\" expected${2:+ from $2}"; }
 hasnt() { if grep -qF -- "$1" /tmp/out; then fail "\"$1\" not expected${2:+ from $2}"; fi; }
 
 comes_before() { # text text — in the output
   local first second
-  first=$(grep -nF -m 1 -- "$1" /tmp/out | cut -d: -f1)
-  second=$(grep -nF -m 1 -- "$2" /tmp/out | cut -d: -f1)
-  [ "${first:-0}" -gt 0 ] && [ "${first:-0}" -lt "${second:-0}" ] || fail "\"$1\" expected before \"$2\""
+  first=$(grep -nF -m 1 -- "$1" /tmp/out | cut -d: -f1) || first=0
+  second=$(grep -nF -m 1 -- "$2" /tmp/out | cut -d: -f1) || second=0
+  [ "$first" -gt 0 ] && [ "$first" -lt "$second" ] || fail "\"$1\" expected before \"$2\""
 }
 
 # Every file and link with its size, owner, mode and time; folders by name.
@@ -137,13 +138,13 @@ emergency '' 'sudo for one command'
 no_run 'no\n' "$KEY"
 has "$no_access"
 no_run 'yes\nno\n' "$KEY"
-comes_before "$no_access" 'Keep a second root session open'
+comes_before "$no_access" 'Existing files will change as shown above. Continue?'
 rm /etc/sudoers.d/test
 usermod -aG sudo admin1
 emergency 'admin1 (sudo)' 'the sudo group'
 no_run 'no\n' "$KEY"
 hasnt "$no_access"
-has 'Keep a second root session open'
+has 'Existing files will change as shown above. Continue?'
 snapshot > /tmp/before
 bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with sudo'
 snapshot | diff /tmp/before - || fail 'looking for sudo changed the host'
