@@ -203,6 +203,7 @@ textarea.input { resize: vertical; }
 .sidebar-foot { padding: var(--space-3); border-top: 1px solid var(--border); }
 
 .content {
+  min-width: 0; /* wide content scrolls inside its own box */
   flex: 1;
   margin-left: var(--sidebar-w);
   padding: var(--space-5) var(--space-6);

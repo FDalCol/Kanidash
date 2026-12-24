@@ -112,7 +112,7 @@ for number in "$USED_GID" "$USED_GROUP"; do
 done
 
 # From here on the real run starts; it stops at a question, before any change.
-systemctl() { :; }
+systemctl() { case "$1" in show) echo process ;; is-active|is-failed) return 3 ;; esac; }
 export -f systemctl
 mkdir -p /run/systemd/system
 KEY=/host/key-sshpw-nosudo.sh
@@ -369,7 +369,7 @@ unset -f systemctl
 # shellcheck disable=SC2329 # exported, the scripts call it
 systemctl() {
   local unit code=3
-  [ "$1" = is-active ] || return 0
+  case "$1" in show) echo "${KILL_MODE:-process}"; return 0 ;; is-failed) return 1 ;; is-active) ;; *) return 0 ;; esac
   shift
   [ "$1" != --quiet ] || shift
   [ -z "${FILL:-}" ] || : > /run/sshd/used
@@ -430,6 +430,17 @@ for UNITS in ssh.service sshd.service ssh.socket 'ssh.service ssh.socket' broken
   folder dry-run 0 stays "with $UNITS"
   folder no 1 stays "with $UNITS"
 done
+# A restart that would close the open SSH sessions is refused before any change.
+UNITS='ssh.service ssh.socket'
+export KILL_MODE=control-group
+stop_run no
+[ "$CODE" -eq 1 ] || fail "KillMode=control-group: exit code $CODE"
+has 'that would close the open'
+hasnt 'Type "yes"' 'a refused run'
+UNITS=ssh.service
+stop_run no
+has 'ERROR: stopped: nothing was changed' 'without ssh.socket KillMode does not matter'
+unset KILL_MODE
 UNITS=''
 FILL=yes
 folder no 1 stays 'not empty'
@@ -565,9 +576,10 @@ apt-get install -y "kanidm-unixd=$version" "libpam-kanidm=$version" "libnss-kani
   || fail "installation of kanidm-unixd $version"
 effective() { has "$1" "kanidm-unixd $version with $config"; }
 printf 'uri = "https://idm.example.com"\n' > /tmp/client-config
+# The configuration goes to stderr, the warnings to stdout.
 configs=0
 for config in /tmp/unixd-*; do
-  runuser -u nobody -- kanidm_unixd --unixd-config "$config" --client-config /tmp/client-config --configtest > /tmp/out 2> /tmp/log \
+  runuser -u nobody -- kanidm_unixd --unixd-config "$config" --client-config /tmp/client-config --configtest > /tmp/log 2> /tmp/out \
     || { cat /tmp/log >> /tmp/out; fail "kanidm-unixd $version refuses $config"; }
   case "$config" in
     *-nosshpw-nosudo) effective 'uid_attr_map: Name'; effective 'gid_attr_map: Name'; effective 'home_attr: UUID'; effective 'home_alias: Name' ;;

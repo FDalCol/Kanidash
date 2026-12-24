@@ -1615,7 +1615,12 @@ async function main() {
     assert(!/rm -[a-z]*r[a-z]* ["']?\/(run|etc|usr|var)/.test(s), 'no recursive removal of system folders');
     assertNotIncludes(s, '$KANIDM_URL/status', '/status does not carry the server version');
     assert(!/--(skip|force|no-check|ignore)/.test(s.replace(/--force-conf(def|old)/g, '')), 'no option skips a check');
-    assert(!/systemctl (restart|stop) ssh/.test(s), 'the SSH server is reloaded, never restarted');
+    assert(!/systemctl stop ssh/.test(s), 'the SSH server is never stopped');
+    const apply = /\napply_ssh\(\) \{\n([\s\S]*?)\n\}\n/.exec(s.replace(/\r\n/g, '\n'))[1];
+    assert(/if unit_active ssh\.socket; then[\s\S]*systemctl restart ssh\.service[\s\S]*elif[\s\S]*systemctl reload ssh\.service/.test(apply),
+      'SSH: restart with ssh.socket, reload without');
+    assertEq(s.split('systemctl restart ssh').length, 2, 'SSH is restarted in that place only');
+    assertIncludes(s, 'KillMode', 'a restart must keep the open sessions');
     assert(!/curl [^\n]*(-k\b|--insecure)/.test(s), 'TLS is always verified');
     assertIncludes(s, '{"init":"anonymous"}', 'only the public anonymous account');
   });

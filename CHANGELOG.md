@@ -20,11 +20,13 @@ adheres to [Semantic Versioning](https://semver.org/).
   undoes its changes when a step fails. It warns if no local account can become
   root without Kanidm, if existing `kanidm-unixd` options would be lost, if
   names or home directories change, if the package's PAM profile has changed,
-  and if an undo turns Kanidm passwords on again. The web server must also
-  serve the new file `js/host-enroll.sh`.
+  and if an undo turns Kanidm passwords on again. It checks that SSH answers
+  on its port after the change and after an undo, also with `ssh.socket`. The
+  web server must also serve the new file `js/host-enroll.sh`.
 - **Development only**: CI runs ShellCheck on the script in every combination
   of the options, and dry-runs it against a real Kanidm in containers of all
-  five distributions.
+  five distributions. On Debian 13 and Ubuntu 24.04 it also runs it for real,
+  under systemd, with and without `ssh.socket`.
 
 ### Changed
 

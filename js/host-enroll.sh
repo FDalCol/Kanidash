@@ -71,6 +71,11 @@ step() { printf '\n== %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+show_log() { # unit
+  printf '\nLast log lines of %s:\n' "$1" >&2
+  journalctl --unit="$1" --lines=15 --no-pager 2>/dev/null | sed 's/^/    /' >&2 || true
+}
+
 # Only the full word "yes" counts. No answer (end of input) means no.
 ask_yes() { # question
   local answer=''
@@ -162,6 +167,14 @@ check_host() {
   if [ ! -d /run/systemd/system ]; then
     [ "$MODE" = dry-run ] || die "this host is not running systemd"
     warn "this host is not running systemd: a real run would stop here"
+    return 0
+  fi
+  if unit_active ssh.socket && [ "$(systemctl show --property=KillMode --value ssh.service)" != process ]; then
+    die "ssh.socket is active, so ssh.service must be restarted, but that would close the open
+SSH sessions: it does not have KillMode=process"
+  fi
+  if systemctl is-failed --quiet ssh.service; then
+    warn "SSH may not work now: ssh.service has failed (journalctl -u ssh.service)"
   fi
 }
 
@@ -188,6 +201,109 @@ remove_sshd_dir() {
   [ "$SSHD_DIR_CREATED" = yes ] || return 0
   if ssh_is_idle; then rmdir /run/sshd 2>/dev/null; fi
   return 0
+}
+
+# --- SSH service ----------------------------------------------------------------
+unit_active() { systemctl is-active --quiet "$1" 2>/dev/null; }
+
+# Where SSH can be reached from this host, as "address port".
+ssh_addresses() {
+  local listen host port
+  if unit_active ssh.socket; then
+    systemctl show --property=Listen --value ssh.socket | sed -n 's/ (Stream)$//p'
+  else
+    sshd -T | sed -n 's/^listenaddress //Ip'
+  fi | while read -r listen _; do
+    port=${listen##*:}
+    host=${listen%:*}
+    host=${host#[}
+    host=${host%]}
+    [[ $port =~ ^[0-9]+$ ]] || continue
+    case "$host" in
+      0.0.0.0) printf '127.0.0.1 %s\n' "$port" ;;
+      ::) printf '127.0.0.1 %s\n::1 %s\n' "$port" "$port" ;;
+      *) printf '%s %s\n' "$host" "$port" ;;
+    esac
+  done | sort -u
+}
+
+ssh_answering() { # the addresses where an SSH server really answers
+  local host port line
+  while read -r host port; do
+    # shellcheck disable=SC2016 # for the inner shell
+    line=$(timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2" && IFS= read -r line <&3 && printf "%s" "$line"' \
+      _ "$host" "$port" 2>/dev/null < /dev/null) || continue
+    if [[ $line == SSH-* ]]; then printf '%s %s\n' "$host" "$port"; fi
+  done < <(ssh_addresses)
+}
+
+# What has to work again after the change, or after its undo.
+remember_ssh() {
+  local unit
+  for unit in ssh.socket ssh.service; do
+    if unit_active "$unit"; then echo "$unit"; fi
+  done > "$BACKUP/ssh-units"
+  ssh_answering > "$BACKUP/ssh-answers"
+}
+
+# The units come first: a connection to ssh.socket would start a service that
+# has failed, and hide the failure.
+ssh_works() {
+  local try unit wanted ok
+  for try in {1..8}; do
+    [ "$try" -eq 1 ] || sleep 1
+    ok=yes
+    while read -r unit; do unit_active "$unit" || ok=no; done < "$BACKUP/ssh-units"
+    [ "$ok" = yes ] || continue
+    [ -s "$BACKUP/ssh-answers" ] || return 0
+    wanted=$(ssh_addresses | comm -12 "$BACKUP/ssh-answers" -)
+    if [ -n "$wanted" ]; then
+      [ -n "$(ssh_answering | comm -13 - <(printf '%s\n' "$wanted"))" ] || return 0
+    elif [ -n "$(ssh_answering)" ]; then
+      return 0 # the addresses have changed
+    fi
+  done
+  return 1
+}
+
+# Makes the SSH server read its files again. Open sessions stay open.
+apply_ssh() {
+  prepare_sshd_dir
+  sshd -t || return 1
+  if unit_active ssh.socket; then
+    # The port belongs to systemd. After a reload the server would try to open
+    # it by itself and stop; a restart gets it from systemd again. If the
+    # service is not running, it starts on demand and reads the new files.
+    if unit_active ssh.service || systemctl is-failed --quiet ssh.service; then
+      systemctl reset-failed ssh.service 2>/dev/null || true
+      systemctl restart ssh.service
+    fi
+  elif unit_active ssh.service; then
+    systemctl reload ssh.service || return 1
+    sleep 2 # the server reads the files after the command has returned
+  fi
+}
+
+restore_ssh() {
+  local unit
+  apply_ssh || true
+  while read -r unit; do
+    unit_active "$unit" && continue
+    systemctl reset-failed "$unit" 2>/dev/null || true
+    systemctl start "$unit" || true
+  done < "$BACKUP/ssh-units"
+  ssh_works
+}
+
+explain_ssh() {
+  local units='ssh.service'
+  if grep -qx ssh.socket "$BACKUP/ssh-units" && ! unit_active ssh.socket; then units='ssh.socket ssh.service'; fi
+  show_log ssh.service
+  [ "$units" = ssh.service ] || show_log ssh.socket
+  warn "SSH does not work, and this script could not start it again.
+Do not close your root sessions. Fix the cause shown in the log, then run:"
+  printf '    systemctl reset-failed %s\n    systemctl restart %s\n' "$units" "$units" >&2
+  printf 'When SSH works, run this script with --rollback to finish the undo.\n' >&2
 }
 
 # --- Emergency access -----------------------------------------------------------
@@ -804,6 +920,7 @@ create_backup() {
   fi
   list_packages > "$BACKUP/packages-before"
   installed_version kanidm-unixd > "$BACKUP/version-before"
+  remember_ssh
   say "Backup: $BACKUP"
 }
 
@@ -833,7 +950,7 @@ undo_changes() {
   local path new=() failed=0
   # Logins first: name lookup, SSH, sudo.
   for path in "$NSSWITCH" "$SSHD_CONFIG" "$SUDOERS"; do put_back "$path" || failed=1; done
-  reload_ssh || failed=1
+  restore_ssh || true # checked at the end
   mapfile -t new < <(list_packages | comm -13 "$BACKUP/packages-before" - )
   if [ -f "$BACKUP/packages-new" ]; then
     mapfile -t new < <(list_packages | comm -12 "$BACKUP/packages-new" -)
@@ -855,7 +972,11 @@ undo_changes() {
   if [ -n "$(installed_version kanidm-unixd)" ]; then
     [ "$(installed_version kanidm-unixd)" = "$(cat "$BACKUP/version-before")" ] \
       || warn "the Kanidm packages stay at their new version, $(installed_version kanidm-unixd)"
-    systemctl restart kanidm-unixd.service || failed=1
+    systemctl restart kanidm-unixd.service || { show_log kanidm-unixd.service; failed=1; }
+  fi
+  if ! ssh_works && ! restore_ssh; then
+    explain_ssh
+    failed=1
   fi
   if [ "$failed" -eq 0 ]; then
     mv "$BACKUP" "$BACKUP.undone"
@@ -928,14 +1049,23 @@ wait_online() {
 }
 
 configure_unixd() {
+  local output
   put_new "$CLIENT_CONFIG" 0644
   put_new "$UNIXD_CONFIG" 0644
   # It refuses to run as root.
-  runuser -u nobody -- kanidm_unixd --configtest >/dev/null 2>&1 \
-    || die "kanidm-unixd does not accept its configuration"
+  if ! output=$(runuser -u nobody -- kanidm_unixd --configtest 2>&1); then
+    printf '%s\n' "$output" | tail -n 15 | sed 's/^/    /' >&2
+    die "kanidm-unixd does not accept its configuration"
+  fi
   systemctl enable --quiet kanidm-unixd.service kanidm-unixd-tasks.service
-  systemctl restart kanidm-unixd.service
-  wait_online || die "kanidm-unixd cannot reach Kanidm (journalctl -u kanidm-unixd)"
+  if ! systemctl restart kanidm-unixd.service; then
+    show_log kanidm-unixd.service
+    die "kanidm-unixd does not start"
+  fi
+  if ! wait_online; then
+    show_log kanidm-unixd.service
+    die "kanidm-unixd cannot reach Kanidm"
+  fi
 }
 
 configure_names() {
@@ -972,13 +1102,6 @@ check_pam() {
   fi
 }
 
-reload_ssh() {
-  prepare_sshd_dir
-  sshd -t || return 1
-  # Not active: SSH starts on demand and reads the new files by itself.
-  if systemctl is-active --quiet ssh.service; then systemctl reload ssh.service; fi
-}
-
 check_sshd() {
   local settings wanted
   settings=$(sshd -T) || die "cannot read the SSH server configuration"
@@ -998,7 +1121,15 @@ configure_sshd() {
   prepare_sshd_dir
   sshd -t || die "the SSH server does not accept the new configuration"
   check_sshd
-  reload_ssh || die "cannot reload the SSH server"
+  if ! apply_ssh || ! ssh_works; then
+    show_log ssh.service
+    die "the SSH server does not answer with the new configuration"
+  fi
+  if [ -s "$BACKUP/ssh-answers" ]; then
+    say "The SSH server answers with the new configuration."
+  else
+    warn "SSH did not answer before this run either, so this could not be checked"
+  fi
 }
 
 configure_sudo() {
@@ -1144,6 +1275,12 @@ Kanidm users in the login groups of that time can log in with their UNIX passwor
   ask_yes "Kanidm users may no longer be able to log in. Is a second root session open, and do you want to undo the run?" \
     || die "stopped: nothing was changed"
   set +e
+  # What works now must still work afterwards. If SSH does not work now, what
+  # worked before the run counts.
+  if [ ! -e "$BACKUP/ssh-answers" ] || [ -n "$(ssh_answering)" ]; then
+    remember_ssh
+    if systemctl is-failed --quiet ssh.service; then echo ssh.service >> "$BACKUP/ssh-units"; fi
+  fi
   undo_changes
 }
 

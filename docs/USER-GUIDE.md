@@ -326,6 +326,12 @@ the run installed, but it does not bring back older versions of packages that
 were already there. If the undo turns Kanidm passwords on again, it says so
 before it asks.
 
+**SSH** keeps running and open sessions stay open. The script reloads
+`ssh.service`, or restarts it when `ssh.socket` is active, because the port
+then belongs to systemd. It checks that SSH really answers on its port, after
+the change and after an undo. If SSH does not come back after an undo, the
+script says so, shows the log and gives the command to start it again.
+
 An existing `/etc/kanidm/unixd` is **replaced as a whole**. The script lists the
 options that would be lost because the page does not manage them, for example
 `map_group`, `home_prefix` or `hsm_type`, and then asks.
