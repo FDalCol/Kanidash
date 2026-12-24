@@ -183,6 +183,28 @@ emergency 'root (password)' 'root with a password'
 usermod -U admin1
 emergency 'root (password), admin1 (sudo)' 'both'
 usermod -L root
+# Recent Ubuntu versions can use sudo-rs, another implementation.
+if grep -q '^VERSION_ID="26' /etc/os-release; then
+  apt-get install -y sudo-rs > /tmp/out 2>&1 || fail 'apt-get install sudo-rs'
+  SUDO_RS=$(dpkg -L sudo-rs | grep -E '/sudo(-rs)?$' | while read -r file; do [ ! -f "$file" ] || echo "$file"; done | sort | head -n 1)
+  "$SUDO_RS" --version > /tmp/out 2>&1 || fail "sudo-rs at '$SUDO_RS'"
+  has 'sudo-rs'
+  # shellcheck disable=SC2329 # exported, the scripts call it
+  sudo() { "$SUDO_RS" "$@"; }
+  export SUDO_RS
+  export -f sudo
+  emergency 'admin1 (sudo)' 'sudo-rs: the sudo group'
+  usermod -L admin1
+  emergency '' 'sudo-rs: a locked password'
+  echo 'admin1 ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/test
+  emergency 'admin1 (sudo)' 'sudo-rs: an SSH key, and sudo without a password'
+  gpasswd -d admin1 sudo > /tmp/out
+  usermod -U admin1
+  echo 'admin1 ALL=(ALL:ALL) /usr/bin/id' > /etc/sudoers.d/test
+  emergency '' 'sudo-rs: sudo for one command'
+  rm /etc/sudoers.d/test
+  unset -f sudo
+fi
 userdel --remove admin1 > /tmp/out 2>&1 || fail userdel
 emergency '' 'root with a locked password'
 usermod -p "$HASH" root
