@@ -589,7 +589,8 @@ async function main() {
       const status = b && b.httpStatus ? b.httpStatus : (b === undefined ? 404 : 200);
       return {
         ok: status < 400, status, statusText: 'status ' + status,
-        headers: { get: (h) => (String(h).toLowerCase() === 'x-kanidm-version' && version !== null ? (version || '1.11.2') : null) },
+        // Unknown routes fall through to a handler without this header.
+        headers: { get: (h) => (String(h).toLowerCase() === 'x-kanidm-version' && version !== null && b !== undefined ? (version || '1.11.2') : null) },
         text: async () => JSON.stringify(b && b.httpStatus ? { message: b.message } : b)
       };
     };
@@ -1606,6 +1607,8 @@ async function main() {
     assertNotIncludes(s, 'NOPASSWD', 'sudo always asks');
     assertIncludes(s, 'EA20E95D68A65191FE8CE79576CC814060B23E66', 'repository key pinned');
     assertIncludes(s, 'signed-by=$KEYRING', 'key valid for this repository only');
+    assertNotIncludes(s, '$KANIDM_URL/status', '/status does not carry the server version');
+    assert(!/--(skip|force|no-check|ignore)/.test(s.replace(/--force-conf(def|old)/g, '')), 'no option skips a check');
     assert(!/systemctl (restart|stop) ssh/.test(s), 'the SSH server is reloaded, never restarted');
     assert(!/curl [^\n]*(-k\b|--insecure)/.test(s), 'TLS is always verified');
     assertIncludes(s, '{"init":"anonymous"}', 'only the public anonymous account');

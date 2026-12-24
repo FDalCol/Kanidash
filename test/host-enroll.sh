@@ -5,16 +5,17 @@
 #
 #   /host/*.sh   the scripts written by test/host-script-variants.js
 #   /ca.pem      the CA of the test server
-#   EXPECT       "ok", or "refused" for a server without a safe client
-#   USED_GID     the number of an account that exists in Kanidm
+#   KANIDM       the version of the test server
+#   USED_GID     the number of a person in Kanidm
+#   USED_GROUP   the number of a group in Kanidm
 #
 # Only dry runs: a container has no systemd, so a real run must stop.
 #
 set -euo pipefail
 
-die() { printf 'FAILED: %s\n' "$*" >&2; [ ! -f /tmp/out ] || cat /tmp/out >&2; exit 1; }
-has() { grep -qF -- "$1" /tmp/out || die "\"$1\" expected${2:+ from $2}"; }
-hasnt() { if grep -qF -- "$1" /tmp/out; then die "\"$1\" not expected${2:+ from $2}"; fi; }
+fail() { printf 'FAILED: %s\n' "$*" >&2; [ ! -f /tmp/out ] || cat /tmp/out >&2; exit 1; }
+has() { grep -qF -- "$1" /tmp/out || fail "\"$1\" expected${2:+ from $2}"; }
+hasnt() { if grep -qF -- "$1" /tmp/out; then fail "\"$1\" not expected${2:+ from $2}"; fi; }
 
 # Every file and link with its size, owner, mode and time; folders by name.
 snapshot() {
@@ -24,23 +25,33 @@ snapshot() {
 
 export DEBIAN_FRONTEND=noninteractive
 { apt-get update && apt-get install -y --no-install-recommends \
-  ca-certificates curl gpg openssh-server libpam-runtime sudo diffutils; } > /tmp/out 2>&1 || die "apt-get"
+  ca-certificates curl gpg openssh-server libpam-runtime sudo diffutils; } > /tmp/out 2>&1 || fail "apt-get"
 cp /ca.pem /usr/local/share/ca-certificates/kanidm-test.crt
-update-ca-certificates > /tmp/out 2>&1 || die "update-ca-certificates"
-[ ! -e /run/systemd/system ] || die "this container runs systemd"
+update-ca-certificates > /tmp/out 2>&1 || fail "update-ca-certificates"
+[ ! -e /run/systemd/system ] || fail "this container runs systemd"
 
 snapshot > /tmp/before
-if [ "$EXPECT" = refused ]; then
-  if bash /host/key-sshpw-nosudo.sh --dry-run < /dev/null > /tmp/out 2>&1; then die "the old server was accepted"; fi
-  has 'only supports clients older than 1.11.3'
-  snapshot | diff /tmp/before - || die "the refused run changed the host"
+count=0
+# Kanidm 1.10 has no safe client: every script must refuse it, for that reason.
+if [[ $KANIDM == 1.10.* ]]; then
+  for script in /host/{key,password}-*.sh; do
+    if bash "$script" --dry-run < /dev/null > /tmp/out 2>&1; then fail "$script accepted Kanidm $KANIDM"; fi
+    count=$((count + 1))
+    has "Kanidm server: $KANIDM at " "$script"
+    has "ERROR: Kanidm $KANIDM only supports clients older than 1.11.3, which have a high-severity flaw. Upgrade the server first." "$script"
+    hasnt 'Dry run' "$script"
+  done
+  [ "$count" -eq 8 ] || fail "8 scripts expected, $count found"
+  snapshot | diff /tmp/before - || fail "a refused run changed the host"
+  printf 'all %s scripts refused Kanidm %s, as they must\n' "$count" "$KANIDM"
   exit 0
 fi
 
-count=0
 for script in /host/{key,password}-*.sh; do
-  bash "$script" --dry-run < /dev/null > /tmp/out 2>&1 || die "dry run of $script"
+  bash "$script" --dry-run < /dev/null > /tmp/out 2>&1 || fail "dry run of $script"
   count=$((count + 1))
+  has "Kanidm server: $KANIDM at " "$script"
+  has "kanidm-unixd to use: ${KANIDM%.*}." "$script"
   has 'Repository key: EA20E95D68A65191FE8CE79576CC814060B23E66' "$script"
   has 'AuthorizedKeysCommand /usr/sbin/kanidm_ssh_authorizedkeys %U' "$script"
   has '+passwd:         kanidm files' "$script"
@@ -59,38 +70,66 @@ for script in /host/{key,password}-*.sh; do
     *) hasnt '/etc/sudoers.d' "$script" ;;
   esac
 done
-[ "$count" -eq 8 ] || die "8 scripts expected, $count found"
+[ "$count" -eq 8 ] || fail "8 scripts expected, $count found"
 
-if yes yes | bash /host/key-sshpw-nosudo.sh > /tmp/out 2>&1; then die "a real run started without systemd"; fi
+if yes yes | bash /host/key-sshpw-nosudo.sh > /tmp/out 2>&1; then fail "a real run started without systemd"; fi
 has 'not running systemd'
-if bash /host/key-sshpw-nosudo.sh --rollback < /dev/null > /tmp/out 2>&1; then die "undo without a run"; fi
+if bash /host/key-sshpw-nosudo.sh --rollback < /dev/null > /tmp/out 2>&1; then fail "undo without a run"; fi
 has 'there is no run to undo'
-bash /host/key-sshpw-nosudo.sh --check < /dev/null > /tmp/out 2>&1 || die "--check"
+bash /host/key-sshpw-nosudo.sh --check < /dev/null > /tmp/out 2>&1 || fail "--check"
 has 'none is used in Kanidm'
-snapshot | diff /tmp/before - || die "a dry run changed the host"
+snapshot | diff /tmp/before - || fail "a dry run changed the host"
 
-# A local user with a free number passes, one with a number in use does not.
+# A local user with a free number passes, one with a number in use does not:
+# neither the number of a person nor that of a group.
 useradd --no-create-home --uid 23456 free_number
-bash /host/key-sshpw-nosudo.sh --check < /dev/null > /tmp/out 2>&1 || die "--check refused a free number"
+bash /host/key-sshpw-nosudo.sh --check < /dev/null > /tmp/out 2>&1 || fail "--check refused a free number"
 has 'none is used in Kanidm'
-useradd --no-create-home --uid "$USED_GID" used_number
-for option in --check --dry-run; do
-  if bash /host/key-sshpw-nosudo.sh "$option" < /dev/null > /tmp/out 2>&1; then die "$option accepted a number in use"; fi
-  has "number $USED_GID belongs to the local user used_number"
+for number in "$USED_GID" "$USED_GROUP"; do
+  useradd --no-create-home --uid "$number" used_number
+  for option in --check --dry-run; do
+    if bash /host/key-sshpw-nosudo.sh "$option" < /dev/null > /tmp/out 2>&1; then fail "$option accepted a number in use"; fi
+    has "number $number belongs to the local user used_number and is also used in Kanidm"
+  done
+  userdel used_number
 done
-userdel used_number
 
 # Name lookup order, with this system's awk.
 # shellcheck source=js/host-enroll.sh
 . /host/key-sshpw-nosudo.sh
+
+# The server version, with answers as curl prints them. Without a valid header
+# the script must stop and say why.
+answer=''
+curl() { printf '%b' "$answer"; }
+for answer in 'HTTP/2 401 \r\nx-kanidm-version: 1.12.4\r\n\r\n' \
+  'HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 401 Unauthorized\r\nX-KANIDM-VERSION: 1.12.4\r\n\r\n'; do
+  read_server_version > /tmp/out 2>&1 || fail "version not read from: $answer"
+  [ "$SERVER_VERSION" = 1.12.4 ] || fail "wrong version: $SERVER_VERSION"
+done
+refused() { # answer message
+  answer=$1
+  if (read_server_version) > /tmp/out 2>&1; then fail "accepted: $answer"; fi
+  has "$2" "$answer"
+}
+no_version='without a valid X-KANIDM-VERSION header'
+refused 'HTTP/2 401 \r\ncontent-type: application/json\r\n\r\n' "(HTTP 401) $no_version"
+refused 'HTTP/2 401 \r\ncontent-type: application/json\r\n\r\n' 'A reverse proxy in front of Kanidm may be removing it'
+refused 'HTTP/2 200 \r\ncontent-type: text/html\r\n\r\n' "(HTTP 200) $no_version"
+refused 'HTTP/1.1 502 Bad Gateway\r\n\r\n' "(HTTP 502) $no_version"
+refused 'HTTP/2 401 \r\nx-kanidm-version: \r\n\r\n' "$no_version"
+refused 'HTTP/2 401 \r\nx-kanidm-version: hidden\r\n\r\n' "$no_version"
+refused 'HTTP/2 503 \r\nx-kanidm-version: 1.12.4\r\n\r\n' 'is not working (HTTP 503)'
+unset -f curl
+
 NSSWITCH=/tmp/nsswitch
 order() { # line expected
   local got
   printf '%s\n' "$1" > "$NSSWITCH"
   got=$(order_nsswitch)
-  [ "$got" = "$2" ] || die "nsswitch: '$1' became '$got'"
+  [ "$got" = "$2" ] || fail "nsswitch: '$1' became '$got'"
   printf '%s\n' "$got" > "$NSSWITCH"
-  [ "$(order_nsswitch)" = "$got" ] || die "nsswitch: a second run changed '$got'"
+  [ "$(order_nsswitch)" = "$got" ] || fail "nsswitch: a second run changed '$got'"
 }
 order 'passwd: files systemd' 'passwd: kanidm files systemd'
 order 'group:	systemd files kanidm # note' 'group:	kanidm files systemd # note'
@@ -101,7 +140,7 @@ order 'shadow: files systemd' 'shadow: files systemd'
 
 # The package choice, for servers that do not exist yet as well.
 versions=$'1.11.2-1\n1.11.3-1\n1.12.2-1\n1.12.3-1\n1.12.10-1\n1.13.0-1'
-choose() { SERVER_VERSION=$1; [ "$(newest_client <<< "$versions")" = "$2" ] || die "client for server $1"; }
+choose() { SERVER_VERSION=$1; [ "$(newest_client <<< "$versions")" = "$2" ] || fail "client for server $1"; }
 choose 1.10.9 ''
 choose 1.11.0 1.11.3-1
 choose 1.12.4 1.12.10-1
@@ -134,7 +173,7 @@ upgrade() { # command from offered... — prints the new versions
   apt-get -s -o Dir::State::lists="$APT/lists" -o Dir::State::status="$APT/status" \
     -o Dir::Etc::sourcelist="$APT/sources.list" -o Dir::Etc::sourceparts=/dev/null \
     -o Dir::Etc::preferences="$APT/preferences" -o Dir::Etc::preferencesparts=/dev/null \
-    -o Dir::Cache="$APT/cache" "$command" > /tmp/out 2>&1 || die "apt-get $command"
+    -o Dir::Cache="$APT/cache" "$command" > /tmp/out 2>&1 || fail "apt-get $command"
   sed -n 's/^Inst \([^ ]*\) \[[^]]*\] (\([^ ]*\) .*/\1=\2/p' /tmp/out | sort | tr '\n' ' '
 }
 all_at() { [ -z "$1" ] || printf 'kanidm-unixd=%s libnss-kanidm=%s libpam-kanidm=%s ' "$1" "$1" "$1"; }
@@ -144,7 +183,7 @@ pins() { # minor from expected offered...
   if [ "$minor" = none ]; then : > "$APT/preferences"; else package_pins "$minor" > "$APT/preferences"; fi
   for command in upgrade dist-upgrade; do
     got=$(upgrade "$command" "$from" "$@")
-    [ "$got" = "$(all_at "$expected")" ] || die "pin $minor, $command from $from with $*: got '$got'"
+    [ "$got" = "$(all_at "$expected")" ] || fail "pin $minor, $command from $from with $*: got '$got'"
   done
 }
 pins 12 1.12.3-1 1.12.4-1 1.12.3-1 1.12.4-1 1.13.0-1
@@ -156,4 +195,4 @@ pins 12 1.12.4-1 '' 1.13.0-1 1.14.0-1
 pins none 1.12.3-1 1.13.0-1 1.12.4-1 1.13.0-1
 
 trap - EXIT
-printf 'passed\n'
+printf '%s dry runs completed against Kanidm %s; version, numbers, name order, package choice and apt pins passed\n' "$count" "$KANIDM"

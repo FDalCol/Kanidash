@@ -408,9 +408,8 @@ printf '%s' "$DOC" | jq -e '.authorization_endpoint | test("^https://[^/]+/ui/oa
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 GROUP_UUID=$(api GET "/v1/group/$GROUP" | jq -r '.attrs.uuid[0]')
 node "$ROOT/test/host-script-variants.js" "$WORK/host" "$ORIGIN" "$GROUP_UUID" "$GROUP" 20003
-case "$VERSION" in 1.10.*) EXPECT=refused ;; *) EXPECT=ok ;; esac
 host_test() { # image command...
-  docker run --rm --network host -e "EXPECT=$EXPECT" -e USED_GID=20001 \
+  docker run --rm --network host -e "KANIDM=$VERSION" -e USED_GID=20001 -e USED_GROUP=20003 \
     -v "$WORK/host:/host:ro" -v "$WORK/ca.pem:/ca.pem:ro" \
     -v "$ROOT/test/host-enroll.sh:/test.sh:ro" "$@"
 }
@@ -428,7 +427,7 @@ done
 HOSTS_FAILED=0
 for i in "${!HOSTS[@]}"; do
   if wait "${PIDS[$i]}"; then
-    log "host scripts on ${HOSTS[$i]}: $EXPECT, as expected."
+    log "host scripts on ${HOSTS[$i]}: $(tail -n 1 "$WORK/host-${HOSTS[$i]/:/-}.log")"
   else
     HOSTS_FAILED=1
     log "host scripts on ${HOSTS[$i]} FAILED:"

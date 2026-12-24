@@ -165,13 +165,20 @@ prepare_sshd_dir() { # sshd -t needs it; missing while SSH is socket-activated
 }
 
 # --- Server and versions --------------------------------------------------------
+# Every answer of the Kanidm API carries the version, the "not signed in" one
+# (HTTP 401) expected here included. The /status page does not carry it.
 read_server_version() {
-  local headers
-  headers=$(curl -fsS --max-time 20 -o /dev/null -D - "$KANIDM_URL/status") \
+  local headers code
+  headers=$(curl -sS --max-time 20 -o /dev/null -D - "$KANIDM_URL/v1/self") \
     || die "cannot reach Kanidm at $KANIDM_URL"
-  SERVER_VERSION=$(printf '%s\n' "$headers" | tr -d '\r' \
+  headers=$(printf '%s\n' "$headers" | tr -d '\r')
+  code=$(printf '%s\n' "$headers" | sed -n 's/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' | tail -n 1)
+  SERVER_VERSION=$(printf '%s\n' "$headers" \
     | sed -n 's/^x-kanidm-version: *\([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\).*/\1/Ip' | tail -n 1)
-  [ -n "$SERVER_VERSION" ] || die "$KANIDM_URL did not report a Kanidm version"
+  [ -n "$SERVER_VERSION" ] || die "$KANIDM_URL answered (HTTP $code) without a valid X-KANIDM-VERSION header.
+A reverse proxy in front of Kanidm may be removing it, or this is not a Kanidm server.
+The version is needed to choose a safe client: let the header through, then try again."
+  case "$code" in 200|401) ;; *) die "Kanidm at $KANIDM_URL is not working (HTTP $code)" ;; esac
   say "Kanidm server: $SERVER_VERSION at $KANIDM_URL"
 }
 
@@ -264,7 +271,8 @@ anonymous_session() {
 }
 
 # A user number must belong to one account only: either a local one or a
-# Kanidm one. An answer that is not understood counts as a failed check.
+# Kanidm one. For the number of a Kanidm group the server answers 500 with
+# "missingclass". An answer that is not understood counts as a failed check.
 check_user_numbers() {
   local name uid code checked=0 conflicts=0
   anonymous_session || die "cannot read accounts from Kanidm as anonymous"
@@ -276,7 +284,7 @@ check_user_numbers() {
       -H "@$STAGE/authorization" -H 'Accept: application/json' \
       "$KANIDM_URL/v1/account/$uid/_unix/_token") || die "cannot check user number $uid"
     if [ "$code" = 404 ] && grep -qi 'nomatchingentries' "$STAGE/answer"; then continue; fi
-    if [ "$code" = 200 ] || { [ "$code" = 404 ] && grep -qi 'missing' "$STAGE/answer"; }; then
+    if [ "$code" = 200 ] || { [ "$code" = 500 ] && grep -qi '"missingclass"' "$STAGE/answer"; }; then
       conflicts=$((conflicts + 1))
       printf 'ERROR: number %s belongs to the local user %s and is also used in Kanidm\n' "$uid" "$name" >&2
     else

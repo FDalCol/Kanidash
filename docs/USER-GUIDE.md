@@ -488,6 +488,7 @@ HTTP 403 on a write?
 | Apps dropdown “does nothing” | Fields are supposed to stay the same. [APPS.md](APPS.md). |
 | SSO redirect mismatch after creating a client | Origin missing or not exact. Add the callback. Clients created before this release did not auto-PATCH origin. |
 | Host script: "unsupported system" or "no kanidm-unixd for Kanidm …" | See the requirements in §3.13. |
+| Host script: "without a valid X-KANIDM-VERSION header" | A reverse proxy removes the header from Kanidm's answers. Let it through; the script does not run without the version. |
 | Host script: "cannot check user number" | The server refused or did not answer the anonymous read that `kanidm-unixd` needs as well. |
 | Need audit events | No REST API — server journal. |
 | Settings 403 / missing domain editor | `domain_admins`, not `idm_admins`. |
