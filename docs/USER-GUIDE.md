@@ -267,6 +267,10 @@ Requires sign-in.
   client’s discovery document (proves the client exists).
 - Theme, idle timeout, optional **locale pack** code (`locales/<code>.json`;
   core stays English).
+- The **theme button** in the top bar works from any page: light, dark, auto
+  (follows the system). It saves the theme alone in this browser. **Save** on
+  this page saves every field, which then no longer follows `js/config.js`. A
+  `?theme=` in the address still comes first.
 - Live **Kanidm version** + supported / not supported / not detected.
 - **Domain settings** (only `domain_admins` — **not** `idm_admins`):
   domain display name, allow account self-recovery. `PUT

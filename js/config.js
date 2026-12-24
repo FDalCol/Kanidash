@@ -160,6 +160,13 @@
     save: function (map) {
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify(pickAllowed(map)));
     },
+    // Persist the theme alone. The other settings keep following the
+    // shipped defaults, unless the Settings page has saved them before.
+    saveTheme: function (theme) {
+      var stored = readStorage();
+      stored.theme = theme;
+      Config.save(stored);
+    },
     reset: function () {
       global.localStorage.removeItem(STORAGE_KEY);
     },

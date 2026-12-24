@@ -405,6 +405,8 @@
     'settings.clientId': 'OIDC client ID',
     'settings.scope': 'OIDC scope',
     'settings.redirect': 'OIDC redirect URI',
+    'theme.toggle': 'Theme: {theme}. Switch to {next}.',
+    'theme.notSaved': 'This browser does not store settings: the theme lasts until you reload the page.',
     'settings.theme': 'Theme',
     'settings.theme.light': 'Light',
     'settings.domain.title': 'Domain settings',

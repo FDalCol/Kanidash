@@ -2096,6 +2096,65 @@ async function main() {
       dom.window.close();
     });
 
+    await test('theme button: light, dark, auto; saves the theme and nothing else', async () => {
+      const dom = makeDom(['idm_admins']);
+      const w = dom.window;
+      const stored = () => JSON.parse(w.localStorage.getItem('shenasa.config'));
+      const button = () => w.document.querySelector('.topbar [data-theme-toggle]');
+      const theme = () => w.document.documentElement.getAttribute('data-theme');
+      let dark = true;
+      w.matchMedia = () => ({ matches: dark, addEventListener() {} });
+      w.location.hash = '#/profile';
+      w.App.route();
+      await sleep(20);
+      const btn = button();
+      assertEq(btn.tagName + btn.type + btn.tabIndex, 'BUTTONbutton0', 'a real button, in the tab order');
+      assertEq(btn.getAttribute('aria-label'), 'Theme: Light. Switch to Dark.', 'label: state and action');
+      assertEq(btn.querySelector('[data-theme-name]').textContent, 'Light', 'visible name');
+      assertEq(btn.querySelector('[data-theme-icon]').getAttribute('aria-hidden'), 'true', 'icon hidden from screen readers');
+      assertEq(w.localStorage.getItem('shenasa.config'), null, 'nothing saved by showing the page');
+      btn.focus();
+      btn.click();
+      assertEq(theme(), 'dark', 'dark applied');
+      assert(button() === btn && w.document.activeElement === btn, 'the button keeps the focus');
+      assertEq(JSON.stringify(stored()), '{"theme":"dark"}', 'only the theme is saved');
+      btn.click();
+      assertEq(theme() + stored().theme, 'darkauto', 'auto follows the system');
+      assertEq(btn.getAttribute('aria-label'), 'Theme: Auto (system). Switch to Light.', 'label updated');
+      dark = false;
+      w.App.applyTheme('auto');
+      assertEq(theme(), 'light', 'auto with a light system');
+      // A new page load: the shipped values of the other settings still apply.
+      const next = w.ShenaConfig.load('');
+      assertEq(next.theme + next.apiUrl, 'auto' + w.ShenaConfig.DEFAULTS.apiUrl, 'other settings not frozen');
+
+      w.App.applyTheme('blue');
+      assertIncludes(btn.getAttribute('aria-label'), 'Theme: Light.', 'unknown value in config.js shown as light');
+
+      // Settings saved earlier stay; both controls show the same value.
+      w.ShenaConfig.save({ apiUrl: 'https://idm.example.com/v1', theme: 'auto', idleTimeoutMin: '15' });
+      w.location.hash = '#/settings';
+      w.App.route();
+      await sleep(20);
+      const menu = w.document.querySelector('[data-settings-form] [name=theme]');
+      assertEq(menu.value, 'auto', 'menu shows the theme of the button');
+      button().click();
+      assertEq(menu.value + theme(), 'lightlight', 'the button updates the menu');
+      assertEq(JSON.stringify(stored()), '{"apiUrl":"https://idm.example.com/v1","theme":"light","idleTimeoutMin":"15"}', 'saved settings kept');
+      menu.value = 'dark';
+      menu.dispatchEvent(new w.Event('change', { bubbles: true }));
+      assertIncludes(button().getAttribute('aria-label'), 'Theme: Dark.', 'the menu updates the button');
+      assertEq(stored().theme, 'light', 'the menu alone saves nothing');
+
+      // Storage blocked: the theme still changes, and the user is told.
+      w.ShenaConfig.save = () => { throw new Error('blocked'); };
+      button().click();
+      assertEq(w.ShenaConfig.theme(), 'auto', 'theme changed anyway');
+      assertIncludes(w.document.querySelector('.toast-root').textContent, 'does not store settings', 'the user is told');
+      assert(!w.document.querySelector('.topbar [style]'), 'CSP: nothing inline');
+      dom.window.close();
+    });
+
     await test('settings: requires sign-in (no pre-login access or edits)', async () => {
       const dom = makeDom(null); // NOT signed in
       const w = dom.window;

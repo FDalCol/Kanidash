@@ -74,9 +74,7 @@ on the hosts, files owned by the old GID).
 
 ### Theme button in the top bar
 
-Switches between light, dark and auto from any page. Today the theme can only
-be changed in **Settings**. The button reuses the existing `theme` setting and
-`App.applyTheme`, so both controls always show the same value.
+Done on `main`, see the CHANGELOG.
 
 ### Clear the login shell from Edit POSIX
 
