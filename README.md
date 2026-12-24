@@ -138,6 +138,10 @@ files, keep your own `js/config.js`, and hard-refresh the browser.
   full token shown exactly once with QR hand-off, revoke by id. **POSIX
   account** and **SSH public keys** cards as on the user page
   (`idm_unix_admins`).
+- **Enroll a host** (`idm_unix_admins`): writes the script that connects a
+  Linux host (Debian 12 and 13, Ubuntu 24.04, 26.04 and 26.10) to Kanidm, for
+  logins with SSH keys only or also with the Kanidm password. Kanidash runs
+  nothing on the hosts. See the [user guide](docs/USER-GUIDE.md#313-enroll-a-host-enroll).
 - **Recycle bin**: list soft-deleted entries and revive them (real
   `/v1/recycle_bin` endpoints; requires `idm_recycle_bin_admins`). Entries
   are retained for 7 days (Kanidm server constant), then purged by the
@@ -323,16 +327,19 @@ node scripts/check-syntax.js
 bash test/integration.sh   # spins up a REAL Kanidm container and verifies
 ```
 
-CI (`.github/workflows/ci.yml`) runs: lint + tests (Node 20/22), the UI
-container build, a real-Kanidm integration test, and `npm audit`.
+CI (`.github/workflows/ci.yml`) runs: lint + tests (Node 20/22), ShellCheck on
+the host enrolment scripts, the UI container build, a real-Kanidm integration
+test that also dry-runs those scripts in Debian and Ubuntu containers, and
+`npm audit`.
 
 ## Project layout
 
 ```
 index.html            SPA shell (login + app), CSP meta
 css/styles.css        design tokens, light/dark themes
-js/  config.js i18n.js store.js api.js validation.js ui.js auth.js
-     qrcode.js pages.js app.js        (plain scripts, loaded in order)
+js/  config.js i18n.js store.js api.js validation.js hostscript.js ui.js
+     auth.js qrcode.js pages.js app.js   (plain scripts, loaded in order)
+     host-enroll.sh   template of the host enrolment script
 docs/  openapi.yaml          endpoints the client uses
        USER-GUIDE.md         every page + RBAC/tiering
        APPS.md               OAuth2/OIDC operator guide
@@ -342,7 +349,9 @@ docs/  openapi.yaml          endpoints the client uses
        security-audit-1.0.0.md   pre-1.0 audit evidence
 deploy/               docker-compose, Caddyfile, nginx examples, scripts
 scripts/  check-syntax.js, serve.js
-test/     smoke.test.js (jsdom), integration.sh (real Kanidm)
+test/     smoke.test.js (jsdom), integration.sh (real Kanidm),
+          host-script-variants.js, host-enroll.sh and host-systemd.sh
+          (host enrolment script)
 ```
 
 ## Documentation

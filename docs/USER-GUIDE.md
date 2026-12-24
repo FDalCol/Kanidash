@@ -274,6 +274,92 @@ Requires sign-in.
   `"true"` / `"false"`.
 - Reset clears local overrides.
 
+### 3.13 Enroll a host (`#/enroll`)
+
+Needs `idm_unix_admins`. Writes the shell script that connects a Linux host to
+Kanidm. Kanidash only fills in the script, in your browser: it never contacts
+the host. The script contains no secrets.
+
+**Before you start**
+
+- Host: Debian 12 or 13, Ubuntu 24.04, 26.04 or 26.10, on amd64 or arm64, with
+  systemd and the OpenSSH server. It must reach Kanidm and
+  `kanidm.github.io`, where the packages come from.
+- Kanidm server: 1.11 or later. The script installs `kanidm-unixd` of the
+  server's minor version or the one before, at 1.11.3, 1.12.3 or later. Older
+  ones have a high-severity flaw, and Kanidm 1.10 supports no fixed client.
+- In Kanidm: POSIX enabled groups, and POSIX enabled persons with an SSH key.
+- **Numbers (GID) must be unique.** Do not give a Kanidm account a number that
+  a local account on the host already uses. The script compares them at every
+  run and stops if it finds one. After adding local users, or to check at any
+  time without changing anything, use `--check`.
+
+**Choices**
+
+| Choice | Meaning |
+| --- | --- |
+| SSH key only (default) | The Kanidm password is not accepted on the host: not over SSH, not on the console, not for sudo. The allowed groups still apply. |
+| SSH key, or Kanidm password | The password also works on the console and for sudo. Each person needs a **UNIX password** in Kanidm. It is separate from the one for the web login: `kanidm person posix set-password NAME`. |
+| Group allowed to use sudo | Members can run any command as root after typing their password. With "SSH key only" they have no password on the host, so sudo does not work for them. The script never sets `NOPASSWD`. |
+| Turn off passwords over SSH | For **every** account, local ones included. Anyone without a working key is locked out. |
+| Names of users and groups | How the host shows them (`uid_attr_map` and `gid_attr_map`). With `spn`, Kanidm's default: `mario@idm.example.com`. With `name`: `mario`. Both forms work for logging in. |
+| Home directory name and link | Kanidm's defaults: a directory named after the uuid, and a link named after the spn. Snap applications on Ubuntu do not work through the link: choose `name` and `none`. |
+| Copy /etc/skel | Off by default (`use_etc_skel`). New home directories start with the default files of the host, such as `.bashrc`. Existing ones do not change. |
+
+**Running it** (as root, on the host)
+
+```sh
+bash host-enroll.sh --dry-run    # show every change, change nothing
+bash host-enroll.sh              # enroll the host
+bash host-enroll.sh --rollback   # undo the last run
+```
+
+Keep a second root session open until you have tested a new login. The script
+looks for **emergency access**: a local account that can become root without
+Kanidm. That is root with a password, or a user in `/etc/passwd` who can log in
+and use sudo for every command. If there is none, it asks before going on.
+
+It shows the differences and asks before it changes an existing file; if a step
+fails, it undoes the whole run. Backups are in
+`/var/backups/kanidm-host-enroll`. `--rollback` also removes the packages that
+the run installed, but it does not bring back older versions of packages that
+were already there. If the undo turns Kanidm passwords on again, it says so
+before it asks.
+
+**SSH** keeps running and open sessions stay open. The script reloads
+`ssh.service`, or restarts it when `ssh.socket` is active, because the port
+then belongs to systemd. It checks that SSH really answers on its port, after
+the change and after an undo. If SSH does not come back after an undo, the
+script says so, shows the log and gives the command to start it again.
+
+An existing `/etc/kanidm/unixd` is **replaced as a whole**. The script lists the
+options that would be lost because the page does not manage them, for example
+`map_group`, `home_prefix` or `hsm_type`, and then asks.
+
+**On a host already in use**, a different name format or home directory setting
+gets its own warning, before an undo as well. Rules that contain the old names
+stop working: `AllowUsers` and `AllowGroups` for SSH, sudo rules, cron jobs,
+members of local groups. Existing home directories are not renamed or moved.
+
+It changes: the Kanidm package repository and its key, `/etc/kanidm`,
+`/etc/nsswitch.conf`, the PAM profile, `/etc/ssh/sshd_config.d/10-kanidm.conf`
+and, with a sudo group, `/etc/sudoers.d/kanidm-host-enroll`.
+
+**Afterwards**
+
+- **After upgrading Kanidm to a new minor version** (for example from 1.12 to
+  1.13), **run the script again.** Until then `apt upgrade` installs only the
+  patches of the current minor version (from 1.12.3 to 1.12.4), so that the
+  client never becomes newer than the server. Install these patches regularly:
+  automatic updates usually do not cover this repository.
+- A package update may ask what to do with `/etc/kanidm/unixd` or
+  `10-kanidm.conf`: keep the installed version.
+- With "SSH key only", the script puts its own PAM profile in place of the one
+  from the package (`dpkg-divert`), so updates do not bring passwords back. If
+  you remove `kanidm-unixd` and install it again, Kanidm users cannot log in
+  until you run the script again. Every run compares the package's profile with
+  the one that ours is based on, and warns if it has changed.
+
 ---
 
 ## 4. Everyday operations
@@ -424,5 +510,8 @@ HTTP 403 on a write?
 | Blank page at `/admin` | Need `/admin/`. v1.3 configs redirect. |
 | Apps dropdown “does nothing” | Fields are supposed to stay the same. [APPS.md](APPS.md). |
 | SSO redirect mismatch after creating a client | Origin missing or not exact. Add the callback. Clients created before this release did not auto-PATCH origin. |
+| Host script: "unsupported system" or "no kanidm-unixd for Kanidm …" | See the requirements in §3.13. |
+| Host script: "without a valid X-KANIDM-VERSION header" | A reverse proxy removes the header from Kanidm's answers. Let it through; the script does not run without the version. |
+| Host script: "cannot check user number" | The server refused or did not answer the anonymous read that `kanidm-unixd` needs as well. |
 | Need audit events | No REST API — server journal. |
 | Settings 403 / missing domain editor | `domain_admins`, not `idm_admins`. |

@@ -3038,6 +3038,172 @@
   }
 
   // ======================================================================
+  // Enroll a host: fills in js/host-enroll.sh (see hostscript.js). Nothing is
+  // sent to the server or to the host; the only request is the group list.
+  // ======================================================================
+  function enrollOptions(values, def) {
+    return values.map(function (v) {
+      return '<option value="' + esc(v) + '"' + (v === def ? ' selected' : '') + '>' +
+        esc(v === def ? t('enroll.option.default', { value: v }) : v) + '</option>';
+    }).join('');
+  }
+
+  function enrollFormHtml(serverUrl, groups) {
+    var HS = global.HostScript;
+    var field = global.Ui.fieldHtml;
+    var groupChecks = groups.map(function (g, i) {
+      return '<label class="check"><input type="checkbox" name="groups" value="' + i + '" /> ' + esc(g.name) + '</label>';
+    }).join('');
+    var sudoOptions = '<option value="">' + esc(t('enroll.sudo.none')) + '</option>' +
+      groups.map(function (g, i) {
+        return HS.isSudoGroup(g) ? '<option value="' + i + '">' + esc(g.name) + '</option>' : '';
+      }).join('');
+    function mode(value) {
+      return '<label class="check"><input type="radio" name="mode" value="' + value + '"' +
+        (value === HS.DEFAULTS.mode ? ' checked' : '') + ' aria-describedby="enroll-mode-' + value + '" /> ' +
+        esc(t('enroll.mode.' + value)) + '</label>' +
+        '<div class="help" id="enroll-mode-' + value + '">' + esc(t('enroll.mode.' + value + '.help')) + '</div>';
+    }
+    return '<form data-enroll-form novalidate>' +
+      field({ name: 'serverUrl', label: t('enroll.server'), value: serverUrl, readonly: true, help: t('enroll.server.help') }) +
+      '<fieldset class="field choice-group" aria-describedby="enroll-groups-help"><legend class="label">' +
+      esc(t('enroll.groups')) + ' <span class="req">*</span></legend>' +
+      '<div class="help" id="enroll-groups-help">' + esc(t('enroll.groups.help')) + '</div>' +
+      '<div class="choice-list">' + groupChecks + '</div></fieldset>' +
+      '<fieldset class="field choice-group"><legend class="label">' + esc(t('enroll.mode')) + '</legend>' +
+      mode('key') + mode('password') + '</fieldset>' +
+      field({ name: 'sudoGroup', label: t('enroll.sudo'), help: t('enroll.sudo.help'),
+        input: '<select class="input" name="sudoGroup">' + sudoOptions + '</select>' }) +
+      '<div role="status"><p class="notice-warn hidden" data-enroll-sudo-warning>' + esc(t('enroll.sudo.keyWarning')) + '</p></div>' +
+      '<div class="field"><label class="check"><input type="checkbox" name="disableSshPasswords" aria-describedby="enroll-ssh-help" /> ' +
+      esc(t('enroll.sshPasswords')) + '</label>' +
+      '<div class="help" id="enroll-ssh-help">' + esc(t('enroll.sshPasswords.help')) + '</div></div>' +
+      field({ name: 'shell', label: t('enroll.shell'), value: HS.DEFAULTS.shell, required: true, help: t('enroll.shell.help') }) +
+      field({ name: 'nameFormat', label: t('enroll.nameFormat'), help: t('enroll.nameFormat.help'),
+        input: '<select class="input" name="nameFormat">' + enrollOptions(HS.NAME_FORMATS, HS.DEFAULTS.nameFormat) + '</select>' }) +
+      field({ name: 'homeAttr', label: t('enroll.homeAttr'), help: t('enroll.homeAttr.help'),
+        input: '<select class="input" name="homeAttr">' + enrollOptions(HS.HOME_ATTRS, HS.DEFAULTS.homeAttr) + '</select>' }) +
+      field({ name: 'homeAlias', label: t('enroll.homeAlias'), help: t('enroll.homeAlias.help'),
+        input: '<select class="input" name="homeAlias">' + enrollOptions(HS.HOME_ALIASES, HS.DEFAULTS.homeAlias) + '</select>' }) +
+      '<div class="field"><label class="check"><input type="checkbox" name="useEtcSkel"' +
+      (HS.DEFAULTS.useEtcSkel ? ' checked' : '') + ' aria-describedby="enroll-skel-help" /> ' +
+      esc(t('enroll.etcSkel')) + '</label>' +
+      '<div class="help" id="enroll-skel-help">' + esc(t('enroll.etcSkel.help')) + '</div></div>' +
+      '<p class="notice-warn">' + esc(t('enroll.numbers')) + '</p>' +
+      '<div class="btn-row"><button type="submit" class="btn btn-primary" data-enroll-generate>' + esc(t('enroll.generate')) + '</button></div>' +
+      '</form>';
+  }
+
+  function enrollResultHtml(script) {
+    function step(key, args) {
+      return '<li>' + esc(t(key)) +
+        (args == null ? '' : '<br /><code>sudo bash ' + esc(global.HostScript.FILE_NAME + args) + '</code>') + '</li>';
+    }
+    return card(t('enroll.output'),
+      '<p>' + esc(t('enroll.ready')) + '</p>' +
+      '<div class="btn-row"><button type="button" class="btn" data-enroll-copy>' + esc(t('common.copy')) + '</button>' +
+      '<button type="button" class="btn btn-primary" data-enroll-download>' + esc(t('enroll.download')) + '</button></div>' +
+      '<ol class="script-steps">' + step('enroll.step.copy') + step('enroll.step.dry', ' --dry-run') +
+      step('enroll.step.session', '') + step('enroll.step.test', ' --rollback') +
+      step('enroll.step.again', ' --check') + '</ol>' +
+      '<pre class="log-box script-box" tabindex="0" role="region" aria-label="' + esc(t('enroll.output')) + '" data-enroll-script>' +
+      esc(script) + '</pre>');
+  }
+
+  Pages.enrollHost = async function (root) {
+    var head = '<h1 class="page-title">' + esc(t('enroll.title')) + '</h1>';
+    if (!global.Store.canManageUnix()) {
+      root.innerHTML = head + '<p class="muted">' + esc(t('enroll.noPermission')) + '</p>';
+      return;
+    }
+    root.innerHTML = global.Ui.spinner();
+    var groups;
+    try {
+      groups = (await global.Api.listGroups() || []).filter(function (g) {
+        return global.Api.hasClass(g, 'posixgroup') || global.Api.attr(g, 'gidnumber') != null;
+      }).map(function (g) {
+        return { name: global.Api.attr(g, 'name'), uuid: global.Api.attr(g, 'uuid'), gid: global.Api.attr(g, 'gidnumber') };
+      }).filter(global.HostScript.isGroup).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    } catch (err) {
+      loadError(root, err, t('enroll.title'));
+      return;
+    }
+    head += '<p class="muted">' + esc(t('enroll.intro')) + '</p><p class="muted">' + esc(t('enroll.supported')) + '</p>';
+    if (global.Store.serverOlderThan(1, 11, 0) === true) {
+      root.innerHTML = head + '<p class="notice-warn" data-enroll-blocked>' +
+        esc(t('enroll.oldServer', { version: global.Store.serverVersion })) + '</p>';
+      return;
+    }
+    if (!groups.length) {
+      root.innerHTML = head + '<p class="notice-warn" data-enroll-blocked>' + esc(t('enroll.groups.none')) + '</p>';
+      return;
+    }
+    root.innerHTML = head + card(null, enrollFormHtml(global.ShenaConfig.oauthBase(), groups)) +
+      '<div data-enroll-result tabindex="-1" role="group" aria-label="' + esc(t('enroll.output')) + '"></div>';
+
+    var form = root.querySelector('[data-enroll-form]');
+    var slot = root.querySelector('[data-enroll-result]');
+    var changes = 0;
+    function value(name) { return form.querySelector('[name=' + name + ']').value.trim(); }
+    function chosenMode() { return form.querySelector('[name=mode]:checked').value; }
+
+    // A script on screen always matches the form: any change removes it.
+    function onChange() {
+      changes++;
+      slot.innerHTML = '';
+      form.querySelector('[data-enroll-sudo-warning]').classList
+        .toggle('hidden', !(value('sudoGroup') !== '' && chosenMode() === 'key'));
+    }
+    form.addEventListener('input', onChange);
+    form.addEventListener('change', onChange);
+
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      slot.innerHTML = '';
+      var sudo = value('sudoGroup');
+      var options = {
+        serverUrl: value('serverUrl'),
+        mode: chosenMode(),
+        groups: Array.prototype.map.call(form.querySelectorAll('[name=groups]:checked'),
+          function (box) { return groups[Number(box.value)]; }),
+        sudoGroup: sudo === '' ? null : groups[Number(sudo)],
+        disableSshPasswords: form.querySelector('[name=disableSshPasswords]').checked,
+        shell: value('shell'),
+        homeAttr: value('homeAttr'),
+        homeAlias: value('homeAlias'),
+        nameFormat: value('nameFormat'),
+        useEtcSkel: form.querySelector('[name=useEtcSkel]').checked
+      };
+      var errors = global.HostScript.validate(options).errors;
+      var names = Object.keys(errors);
+      var messages = {};
+      names.forEach(function (n) { messages[n] = t(errors[n]); });
+      global.Ui.showFieldErrors(form, messages);
+      if (names.length) {
+        form.querySelector('[name=' + names[0] + ']').focus();
+        return;
+      }
+      var started = changes;
+      var script;
+      try {
+        script = global.HostScript.build(await global.HostScript.loadTemplate(), options);
+      } catch (err) {
+        global.Ui.toast(err && err.message ? err.message : String(err), 'error');
+        return;
+      }
+      if (started !== changes || !slot.isConnected) return;
+      slot.innerHTML = enrollResultHtml(script);
+      slot.querySelector('[data-enroll-copy]').addEventListener('click', function () {
+        global.Ui.copyText(script);
+      });
+      slot.querySelector('[data-enroll-download]').addEventListener('click', function () {
+        global.Ui.download(global.HostScript.FILE_NAME, script, 'text/x-shellscript');
+      });
+      slot.focus();
+    });
+  };
+
+  // ======================================================================
   // Settings
   // ======================================================================
   Pages.settings = async function (root) {

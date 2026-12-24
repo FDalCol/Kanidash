@@ -6,7 +6,11 @@
 # accounts, the shape of GET /v1/domain, and the OAuth2 client + OIDC
 # discovery the SSO flow relies on.
 #
-# Requires: docker, openssl, curl, jq, ssh-keygen.
+# Finally it tries the "Enroll a host" scripts in containers of every supported
+# distribution (test/host-enroll.sh), and runs one for real, in containers that
+# boot systemd (test/host-systemd.sh). These need access to the internet.
+#
+# Requires: docker, openssl, curl, jq, ssh-keygen, node.
 # Everything happens against the live server; there are no mocks.
 #
 set -euo pipefail
@@ -25,9 +29,10 @@ need openssl
 need curl
 need jq
 need ssh-keygen
+need node
 
 cleanup() {
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  docker ps -aq --filter "name=^$NAME" | xargs -r docker rm -f >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -399,6 +404,83 @@ DOC=$(curl -fsS --cacert "$WORK/ca.pem" "$ORIGIN/oauth2/openid/$CLIENT/.well-kno
   || die "discovery doc missing"
 printf '%s' "$DOC" | jq -e '.authorization_endpoint | test("^https://[^/]+/ui/oauth2")' >/dev/null \
   || die "authorization_endpoint is not the /ui/oauth2 entry point at the origin root"
+
+# --- 7. "Enroll a host" scripts, as dry runs --------------------------------------
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+GROUP_UUID=$(api GET "/v1/group/$GROUP" | jq -r '.attrs.uuid[0]')
+node "$ROOT/test/host-script-variants.js" "$WORK/host" "$ORIGIN" "$GROUP_UUID" "$GROUP" 20003
+host_test() { # image command...
+  docker run --rm --network host -e "KANIDM=$VERSION" -e USED_GID=20001 -e USED_GROUP=20003 \
+    -v "$WORK/host:/host:ro" -v "$WORK/ca.pem:/ca.pem:ro" \
+    -v "$ROOT/test/host-enroll.sh:/test.sh:ro" "$@"
+}
+log "host scripts: an unsupported system is refused…"
+if host_test ubuntu:22.04 bash /host/key-sshpw-nosudo.sh --dry-run > "$WORK/out" 2>&1; then
+  die "the host script accepted Ubuntu 22.04"
+fi
+grep -q 'unsupported system: ubuntu jammy' "$WORK/out" || { cat "$WORK/out" >&2; die "unexpected refusal"; }
+HOSTS=(debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 ubuntu:26.10)
+PIDS=()
+for image in "${HOSTS[@]}"; do
+  host_test "$image" bash /test.sh > "$WORK/host-${image/:/-}.log" 2>&1 &
+  PIDS+=("$!")
+done
+HOSTS_FAILED=0
+for i in "${!HOSTS[@]}"; do
+  if wait "${PIDS[$i]}"; then
+    log "host scripts on ${HOSTS[$i]}: $(tail -n 1 "$WORK/host-${HOSTS[$i]/:/-}.log")"
+  else
+    HOSTS_FAILED=1
+    log "host scripts on ${HOSTS[$i]} FAILED:"
+    cat "$WORK/host-${HOSTS[$i]/:/-}.log" >&2
+  fi
+done
+
+# --- 8. A "Enroll a host" script for real, with systemd -----------------------------
+# With and without ssh.socket: when it is active the port belongs to systemd,
+# and the SSH server cannot take it again after a reload.
+if [[ $VERSION != 1.10.* ]]; then
+  api POST "/v1/person/$PERSON/_ssh_pubkeys" "$(jq -nc --arg k "$KEY_A" '["host",$k]')" >/dev/null || die "SSH key for the host test"
+  has_value "/v1/group/$GROUP" member "$PERSON@localhost" || die "$PERSON is not in the login group"
+  KANIDM_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+  [ -n "$KANIDM_IP" ] || die "the Kanidm container has no address"
+  systemd_test() { # image mode
+    local tag=${1/:/-} box
+    box="$NAME-${1/:/-}-$2"
+    docker run -d --name "$box" --privileged --cgroupns private --tmpfs /run --tmpfs /run/lock \
+      -v "$WORK/host:/host:ro" -v "$WORK/ca.pem:/ca.pem:ro" -v "$WORK/ssh_a:/ssh_key:ro" \
+      -v "$ROOT/test/host-systemd.sh:/test.sh:ro" "kanidash-it-$tag" >/dev/null || return 1
+    timeout 600 docker exec -e "PERSON=$PERSON" -e "KANIDM_IP=$KANIDM_IP" "$box" bash /test.sh "$2"
+  }
+  RUNS=()
+  PIDS=()
+  for image in debian:13 ubuntu:24.04; do
+    log "building $image with systemd…"
+    docker build -q -t "kanidash-it-${image/:/-}" - >/dev/null <<EOF || die "cannot build $image with systemd"
+FROM $image
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
+  systemd systemd-sysv dbus libpam-systemd ca-certificates curl gpg openssh-server openssh-client \\
+  libpam-runtime sudo diffutils socat && rm -f /usr/sbin/policy-rc.d
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
+EOF
+    for mode in socket service; do
+      systemd_test "$image" "$mode" > "$WORK/systemd-${image/:/-}-$mode.log" 2>&1 &
+      PIDS+=("$!")
+      RUNS+=("${image/:/-}-$mode")
+    done
+  done
+  for i in "${!RUNS[@]}"; do
+    if wait "${PIDS[$i]}"; then
+      log "with systemd, ${RUNS[$i]}: $(tail -n 1 "$WORK/systemd-${RUNS[$i]}.log")"
+    else
+      HOSTS_FAILED=1
+      log "with systemd, ${RUNS[$i]} FAILED:"
+      cat "$WORK/systemd-${RUNS[$i]}.log" >&2
+    fi
+  done
+fi
+[ "$HOSTS_FAILED" -eq 0 ] || die "host scripts failed"
 
 log "cleanup handled by trap."
 printf '\n[integration] PASS on %s — person/group/membership/RBAC, service accounts, POSIX, SSH keys and domain shape verified; public + basic OAuth2 and SSO endpoints OK.\n' "$IMAGE"

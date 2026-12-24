@@ -87,26 +87,23 @@ that the shell goes while the GID and the `posixaccount` class stay. The
 dialog needs an explicit choice for it, so that an empty field never clears
 the shell by accident.
 
-### Host enrolment script generator
+### Host enrolment script
 
-A page that generates the shell script which sets up a Linux host to log in
-Kanidm accounts and to serve their SSH public keys. Requirements, settled
-before any code is written:
+Done on `main` for Debian and Ubuntu, see the CHANGELOG and section 3.13 of
+the [user guide](USER-GUIDE.md). It installs `kanidm-unixd` 1.11.3 or 1.12.3
+and later only: these releases fix a high-severity flaw, where a Kanidm account
+renamed like a local user could have its SSH keys accepted for that local
+account (upstream commits `9abf1a1f` in v1.11.3 and `378c36c1` in v1.12.3).
+It never uses `kanidm_ssh_authorizedkeys_direct`, which has neither the fix nor
+the offline cache.
 
-- **Minimum `kanidm-unixd` version**: 1.11.3 or later in the 1.11 series,
-  otherwise 1.12.3 or later. These releases fix a high-severity flaw: a Kanidm
-  account renamed like a local user could have its SSH keys accepted for that
-  local account (upstream commits `9abf1a1f` in v1.11.3 and `378c36c1` in
-  v1.12.3, `unix_integration/resolver_common/src/resolver.rs`). 1.10.x and
-  1.12.0–1.12.2 are therefore too old.
-- **The script checks the installed version first and stops**, before
-  changing anything on the host, when it is older or cannot be determined.
-- **Never `kanidm_ssh_authorizedkeys_direct`**: it bypasses `kanidm-unixd`,
-  so it has neither the fix above nor the offline cache, and upstream warns
-  about name conflicts with local accounts
-  (`book/src/integrations/ssh_key_distribution.md`). Only
-  `kanidm_ssh_authorizedkeys` is used, with `%U` (uid number) and not `%u`,
-  as that page prescribes.
+Still to do:
+
+- **Fedora and Arch Linux.** Both need their own way to get the packages, to
+  check their version and to change PAM (`authselect` on Fedora, plain files on
+  Arch), including the mode without passwords. SELinux needs a check on Fedora.
+- **More full runs in CI.** CI runs the script for real on Debian 13 and Ubuntu
+  24.04, with SSH keys only and without sudo. Everything else is a dry run.
 
 ## v1.1 — "Applications & service accounts" (shipped)
 
