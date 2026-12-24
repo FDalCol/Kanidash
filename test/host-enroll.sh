@@ -567,8 +567,8 @@ effective() { has "$1" "kanidm-unixd $version with $config"; }
 printf 'uri = "https://idm.example.com"\n' > /tmp/client-config
 configs=0
 for config in /tmp/unixd-*; do
-  runuser -u nobody -- kanidm_unixd --unixd-config "$config" --client-config /tmp/client-config --configtest > /tmp/out 2>&1 \
-    || fail "kanidm-unixd $version refuses $config"
+  runuser -u nobody -- kanidm_unixd --unixd-config "$config" --client-config /tmp/client-config --configtest > /tmp/out 2> /tmp/log \
+    || { cat /tmp/log >> /tmp/out; fail "kanidm-unixd $version refuses $config"; }
   case "$config" in
     *-nosshpw-nosudo) effective 'uid_attr_map: Name'; effective 'gid_attr_map: Name'; effective 'home_attr: UUID'; effective 'home_alias: Name' ;;
     *-nosshpw-sudo) effective 'uid_attr_map: Name'; effective 'gid_attr_map: Name'; effective 'home_attr: Name'; effective 'home_alias: UUID' ;;

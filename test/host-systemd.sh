@@ -26,7 +26,7 @@ fail() {
   journalctl --no-pager --lines=40 --unit=ssh.service --unit=ssh.socket --unit=kanidm-unixd.service || true
   exit 1
 } >&2
-trap 'echo "FAILED at line $LINENO" >&2' ERR
+trap 'fail "line $LINENO"' ERR
 has() { grep -qF -- "$1" /tmp/out || fail "\"$1\" expected from $2"; }
 hasnt() { if grep -qF -- "$1" /tmp/out; then fail "\"$1\" not expected from $2"; fi; }
 
@@ -45,7 +45,7 @@ connect() { # user command
 PINGS=0
 session_alive() {
   PINGS=$((PINGS + 1))
-  echo "ping $PINGS" >&7 || return 1
+  (trap '' PIPE; echo "ping $PINGS" >&7) 2> /dev/null || return 1
   for _ in {1..50}; do
     ! grep -qx "got ping $PINGS" /tmp/session || return 0
     sleep 0.1
@@ -74,7 +74,11 @@ configuration() {
 }
 
 # --- The host ---------------------------------------------------------------------
-systemctl is-system-running --wait > /dev/null 2>&1 || true
+# Until the end of the start: it cleans /tmp, for example.
+for _ in {1..120}; do
+  case "$(systemctl is-system-running 2> /dev/null || true)" in running|degraded) break ;; esac
+  sleep 0.5
+done
 [ "$(cat /proc/1/comm)" = systemd ] || fail 'systemd is not running'
 cp /ca.pem /usr/local/share/ca-certificates/kanidm-test.crt
 update-ca-certificates > /tmp/out 2>&1
