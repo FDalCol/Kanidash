@@ -17,6 +17,13 @@ fail() { printf 'FAILED: %s\n' "$*" >&2; [ ! -f /tmp/out ] || cat /tmp/out >&2; 
 has() { grep -qF -- "$1" /tmp/out || fail "\"$1\" expected${2:+ from $2}"; }
 hasnt() { if grep -qF -- "$1" /tmp/out; then fail "\"$1\" not expected${2:+ from $2}"; fi; }
 
+comes_before() { # text text — in the output
+  local first second
+  first=$(grep -nF -m 1 -- "$1" /tmp/out | cut -d: -f1)
+  second=$(grep -nF -m 1 -- "$2" /tmp/out | cut -d: -f1)
+  [ "${first:-0}" -gt 0 ] && [ "${first:-0}" -lt "${second:-0}" ] || fail "\"$1\" expected before \"$2\""
+}
+
 # Every file and link with its size, owner, mode and time; folders by name.
 snapshot() {
   find /etc /usr /var/lib /var/backups /run -xdev \
@@ -56,6 +63,9 @@ for script in /host/{key,password}-*.sh; do
   has 'AuthorizedKeysCommand /usr/sbin/kanidm_ssh_authorizedkeys %U' "$script"
   has '+passwd:         kanidm files' "$script"
   has 'Dry run: nothing was changed' "$script"
+  has 'WARNING: no local account can become root without Kanidm' "$script"
+  hasnt 'PAM profile in the Kanidm package has changed' "$script"
+  hasnt 'Options that will be lost' "$script"
   hasnt NOPASSWD "$script"
   case "$script" in
     *key-*) has 'new: /usr/share/pam-configs/kanidm' "$script"; hasnt 'Auth-Type' "$script" ;;
@@ -93,6 +103,180 @@ for number in "$USED_GID" "$USED_GROUP"; do
   done
   userdel used_number
 done
+
+# From here on the real run starts; it stops at a question, before any change.
+systemctl() { :; }
+export -f systemctl
+mkdir -p /run/systemd/system
+KEY=/host/key-sshpw-nosudo.sh
+no_run() { # answers script — a run that must stop, and leave the host alone
+  snapshot > /tmp/before
+  if printf '%b' "$1" | bash "$2" > /tmp/out 2>&1; then fail "a run answered '$1' went on"; fi
+  has 'ERROR: stopped: nothing was changed'
+  snapshot | diff /tmp/before - || fail 'a stopped run changed the host'
+}
+
+# Emergency access, with this system's accounts and sudo.
+no_access='No local account can become root if Kanidm does not work'
+emergency() { # expected label
+  bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail "$2"
+  if [ -n "$1" ]; then
+    has "Local accounts that can become root without Kanidm: $1" "$2"
+    hasnt 'no local account can become root' "$2"
+  else
+    has 'WARNING: no local account can become root without Kanidm' "$2"
+  fi
+}
+HASH=$(openssl passwd -6 test)
+useradd --create-home --shell /bin/bash admin1
+emergency '' 'neither a password nor sudo'
+usermod -p "$HASH" admin1
+emergency '' 'a password without sudo'
+echo 'admin1 ALL=(ALL:ALL) /usr/bin/id' > /etc/sudoers.d/test
+emergency '' 'sudo for one command'
+no_run 'no\n' "$KEY"
+has "$no_access"
+no_run 'yes\nno\n' "$KEY"
+comes_before "$no_access" 'Keep a second root session open'
+rm /etc/sudoers.d/test
+usermod -aG sudo admin1
+emergency 'admin1 (sudo)' 'the sudo group'
+no_run 'no\n' "$KEY"
+hasnt "$no_access"
+has 'Keep a second root session open'
+snapshot > /tmp/before
+bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with sudo'
+snapshot | diff /tmp/before - || fail 'looking for sudo changed the host'
+usermod -e 2020-01-01 admin1
+emergency '' 'an expired account'
+usermod -e '' -s /usr/sbin/nologin admin1
+emergency '' 'an account without a shell'
+usermod -s /bin/bash -L admin1
+emergency '' 'a locked password'
+echo 'admin1 ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/test
+emergency '' 'no password and no key'
+mkdir ~admin1/.ssh
+echo 'ssh-ed25519 AAAA' > ~admin1/.ssh/authorized_keys
+emergency 'admin1 (sudo)' 'an SSH key, and sudo without a password'
+rm /etc/sudoers.d/test
+emergency '' 'an SSH key, but sudo asks for a password'
+usermod -p "$HASH" root
+emergency 'root (password)' 'root with a password'
+usermod -U admin1
+emergency 'root (password), admin1 (sudo)' 'both'
+usermod -L root
+userdel --remove admin1 > /tmp/out 2>&1 || fail userdel
+emergency '' 'root with a locked password'
+usermod -p "$HASH" root
+
+# The PAM profile of the real packages is the one the script's own is based on.
+# shellcheck source=js/host-enroll.sh
+(. "$KEY"; pam_profile_from_package) > /tmp/known-profile
+curl -fsS "$(sed -n "s/^PPA_URL='\(.*\)'/\1/p" "$KEY")/kanidm_ppa.asc" -o /tmp/ppa.asc || fail 'the key of the repository'
+CODENAME=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)
+echo "deb [signed-by=/tmp/ppa.asc] https://kanidm.github.io/kanidm_ppa $CODENAME stable" \
+  > /etc/apt/sources.list.d/test.list
+apt-get update > /tmp/out 2>&1 || fail 'apt-get update with the Kanidm repository'
+profiles=0
+mkdir /tmp/packages
+while read -r version; do
+  (cd /tmp/packages && apt-get download "libpam-kanidm=$version") > /tmp/out 2>&1 || fail "download of libpam-kanidm $version"
+  dpkg-deb --fsys-tarfile /tmp/packages/*.deb | tar -xO ./usr/share/pam-configs/kanidm > /tmp/profile \
+    || fail "no PAM profile in libpam-kanidm $version"
+  diff /tmp/known-profile /tmp/profile || fail "the PAM profile of libpam-kanidm $version is not the known one"
+  rm /tmp/packages/*.deb
+  profiles=$((profiles + 1))
+done < <(apt-cache madison libpam-kanidm | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' | sort -u)
+[ "$profiles" -gt 0 ] || fail 'no libpam-kanidm in the repository'
+rm /etc/apt/sources.list.d/test.list
+
+# A changed original is reported, before the questions and only in key mode.
+notice='WARNING: the PAM profile in the Kanidm package has changed'
+profile_path=/usr/share/pam-configs/kanidm
+profile() { # changed|same script label
+  bash "$2" --dry-run < /dev/null > /tmp/out 2>&1 || fail "$3"
+  if [ "$1" = changed ]; then has "$notice" "$3"; has '+  required      pam_new.so' "$3"; else hasnt "$notice" "$3"; fi
+}
+cp /tmp/profile "$profile_path"
+profile same "$KEY" 'the profile of the package, not diverted'
+printf '  required      pam_new.so\n' >> "$profile_path"
+profile changed "$KEY" 'a changed profile, not diverted'
+mkdir -p /usr/share/kanidm-host-enroll
+dpkg-divert --local --rename --divert /usr/share/kanidm-host-enroll/kanidm.pam-config --add "$profile_path" > /tmp/out
+# shellcheck source=js/host-enroll.sh
+(. "$KEY"; pam_profile_without_password) > /tmp/own-profile
+cp /tmp/own-profile "$profile_path"
+profile changed "$KEY" 'a changed profile, diverted'
+has "unchanged: $profile_path"
+profile same /host/password-sshpw-nosudo.sh 'password mode uses the profile of the package'
+no_run 'no\n' "$KEY"
+comes_before "$notice" 'Type "yes" to continue'
+cp /tmp/profile /usr/share/kanidm-host-enroll/kanidm.pam-config
+profile same "$KEY" 'the profile of the package, diverted'
+rm "$profile_path"
+dpkg-divert --local --rename --divert /usr/share/kanidm-host-enroll/kanidm.pam-config --remove "$profile_path" > /tmp/out
+rm -r "$profile_path" /usr/share/kanidm-host-enroll
+
+# Undoing a run that had turned Kanidm passwords off says so first.
+saved=/var/backups/kanidm-host-enroll/test
+enabled='WARNING: Kanidm passwords were enabled before that run'
+mkdir -p "$saved/files/etc/pam.d"
+echo 'auth [success=1 default=ignore] pam_kanidm.so use_first_pass' > "$saved/files/etc/pam.d/common-auth"
+if bash "$KEY" --rollback <<< no > /tmp/out 2>&1; then fail 'an undo answered no went on'; fi
+comes_before "$enabled" 'Type "yes" to continue'
+[ -d "$saved" ] || fail 'an undo answered no removed the backup'
+printf '# auth pam_kanidm.so\nauth required pam_unix.so\naccount required pam_kanidm.so\n' > "$saved/files/etc/pam.d/common-auth"
+if bash "$KEY" --rollback <<< no > /tmp/out 2>&1; then fail 'an undo answered no went on'; fi
+has 'Type "yes" to continue'
+hasnt "$enabled"
+rm -r /var/backups/kanidm-host-enroll
+
+# Options of an existing configuration that the new one does not have.
+lost() { sed -n '/^== Options that will be lost/,/^The backup keeps/p' /tmp/out | sed -n 's/^    //p'; }
+mkdir -p /etc/kanidm
+cat > /etc/kanidm/unixd <<'EOF'
+version = '2'
+default_shell = "/bin/zsh" # hsm_pin_path = "/no"
+home_attr = "uuid"
+uid_attr_map = "name"
+"hsm_type" = 'tpm # x' # comment
+# selinux = false
+  home_prefix="/home/\"[a/"
+[kanidm]
+pam_allowed_login_groups = [
+  "one", # [
+  "two",
+]
+conn_timeout = 5
+[[kanidm.map_group]]
+local = "docker"
+with = "admins"
+[[ kanidm.map_group ]]
+local = "adm"
+with = "ops"
+EOF
+cat > /tmp/expected <<'EOF'
+uid_attr_map = "name"
+hsm_type = 'tpm # x'
+home_prefix = "/home/\"[a/"
+kanidm.conn_timeout = 5
+kanidm.map_group.local = "docker"
+kanidm.map_group.with = "admins"
+kanidm.map_group.local = "adm"
+kanidm.map_group.with = "ops"
+EOF
+no_run 'no\n' "$KEY"
+lost | diff /tmp/expected - || fail 'lost options'
+comes_before 'Options that will be lost' 'Type "yes" to continue'
+printf 'pam_allowed_login_groups = ["a"]\r\nallow_local_account_override = [\r\n  "b",\r\n  "c"\r\n]\r\n' > /etc/kanidm/unixd
+bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with an old configuration'
+[ "$(lost)" = 'allow_local_account_override = [ "b", "c" ]' ] || fail "old configuration: $(lost)"
+printf 'version = "2"\n[kanidm]\npam_allowed_login_groups = ["a"]\n' > /etc/kanidm/unixd
+bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with managed options only'
+hasnt 'Options that will be lost'
+rm -r /etc/kanidm
+rmdir /run/systemd/system
+unset -f systemctl
 
 # /run/sshd, which sshd -t needs: whole runs, with a systemctl that answers for
 # the units. UNITS holds the active ones; "broken" stands for no clear answer.
@@ -285,4 +469,4 @@ pins 12 1.12.4-1 '' 1.13.0-1 1.14.0-1
 pins none 1.12.3-1 1.13.0-1 1.12.4-1 1.13.0-1
 
 trap - EXIT
-printf '%s dry runs completed against Kanidm %s; numbers, /run/sshd, version, name order, package choice and apt pins passed\n' "$count" "$KANIDM"
+printf '%s dry runs completed against Kanidm %s; numbers, emergency access, PAM profile of %s real packages, undo warning, lost options, /run/sshd, version, name order, package choice and apt pins passed\n' "$count" "$KANIDM" "$profiles"

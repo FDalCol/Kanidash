@@ -46,6 +46,7 @@ PAM_DIVERTED='/usr/share/kanidm-host-enroll/kanidm.pam-config'
 PAM_TYPES=(auth account password session session-noninteractive)
 KEYS_COMMAND='/usr/sbin/kanidm_ssh_authorizedkeys'
 PASSWD_FILE='/etc/passwd'
+SHADOW_FILE='/etc/shadow'
 MANAGED_NOTE='# Managed by the Kanidash host enrolment script.'
 
 MODE='enroll'
@@ -60,6 +61,7 @@ OS_CODENAME=''
 OS_ARCH=''
 CHANGED=()
 REMOVED=()
+EMERGENCY=()
 
 # --- Output and questions ---------------------------------------------------
 say() { printf '%s\n' "$*"; }
@@ -181,6 +183,86 @@ remove_sshd_dir() {
   [ "$SSHD_DIR_CREATED" = yes ] || return 0
   if ssh_is_idle; then rmdir /run/sshd 2>/dev/null; fi
   return 0
+}
+
+# --- Emergency access -----------------------------------------------------------
+# A way to become root that works without Kanidm. Only /etc/passwd and
+# /etc/shadow count here, never the name lookup, which can include Kanidm.
+shadow_state() { # name — prints "password", "locked" or "expired"
+  awk -F: -v name="$1" -v today="$(($(date +%s) / 86400))" '
+    $1 == name {
+      state = "locked"
+      if ($2 ~ /^\$/ || ($2 ~ /^[.\/0-9A-Za-z]+$/ && length($2) == 13)) state = "password"
+      if ($8 != "" && today >= $8 + 0) state = "expired"
+      if ($3 != "" && $5 != "" && $7 != "" && today > $3 + $5 + $7) state = "expired"
+      exit
+    }
+    END { print state }
+  ' "$SHADOW_FILE"
+}
+
+has_ssh_key() { # name home — in one of the files the SSH server reads
+  local file files=()
+  read -r -a files <<< "$(sshd -T | sed -n 's/^authorizedkeysfile //p')"
+  for file in ${files[@]+"${files[@]}"}; do
+    file=${file//%h/$2}
+    file=${file//%u/$1}
+    [[ $file == /* ]] || file="$2/$file"
+    if grep -Eqs '^[^#[:space:]]' "$file"; then return 0; fi
+  done
+  return 1
+}
+
+# Every command as root, as "sudo -l" prints it. A rule for some commands only
+# does not count.
+sudo_access() { # name — prints "yes" or "nopasswd"
+  local rules rule='^[[:space:]]*\((ALL|root)([[:space:]]*:[^)]*)?\)[[:space:]]+([A-Z_]+:[[:space:]]*)*ALL$'
+  command -v sudo >/dev/null 2>&1 || return 1
+  rules=$(sudo -l -U "$1" 2>/dev/null < /dev/null) || return 1
+  # With these options sudo asks for the password of another account.
+  if grep -Eq '(^|[[:space:],])(rootpw|targetpw|runaspw)' <<< "$rules"; then return 1; fi
+  rules=$(grep -E "$rule" <<< "$rules") || return 1
+  if grep -qi 'nopasswd:' <<< "$rules"; then echo nopasswd; else echo yes; fi
+}
+
+find_emergency_access() {
+  local name uid home shell state access
+  EMERGENCY=()
+  while IFS=: read -r name _ uid _ _ home shell; do
+    case "$name" in ''|[+-]*) continue ;; esac
+    case "$shell" in */nologin|*/false) continue ;; esac
+    [ -x "${shell:-/bin/sh}" ] || continue
+    state=$(shadow_state "$name")
+    if [ "$uid" = 0 ]; then
+      [ "$state" != password ] || EMERGENCY+=("$name (password)")
+      continue
+    fi
+    case "$state" in
+      password) access=$(sudo_access "$name") || continue ;;
+      # Without a password: only with an SSH key, and if sudo does not ask.
+      locked)
+        has_ssh_key "$name" "$home" || continue
+        access=$(sudo_access "$name") || continue
+        [ "$access" = nopasswd ] || continue
+        ;;
+      *) continue ;;
+    esac
+    EMERGENCY+=("$name (sudo)")
+  done < "$PASSWD_FILE"
+}
+
+show_emergency_access() {
+  local list
+  find_emergency_access
+  step "Emergency access"
+  if [ "${#EMERGENCY[@]}" -gt 0 ]; then
+    list=$(printf ', %s' "${EMERGENCY[@]}")
+    say "Local accounts that can become root without Kanidm: ${list:2}"
+  else
+    warn "no local account can become root without Kanidm: root has no usable password,
+and no user in $PASSWD_FILE can both log in and use sudo for every command.
+If Kanidm or the network fails, you may be locked out of this host."
+  fi
 }
 
 # --- Server and versions --------------------------------------------------------
@@ -385,6 +467,49 @@ Session:
 EOF
 }
 
+# The profile in the Kanidm packages that the one above is based on.
+pam_profile_from_package() {
+  cat <<'EOF'
+Name: Kanidm Authentication
+Default: yes
+Priority: 128
+
+Auth-Type: Primary
+Auth:
+  [success=end new_authtok_reqd=done default=ignore]    pam_kanidm.so ignore_unknown_user use_first_pass
+
+Account-Type: Primary
+Account:
+  [success=end new_authtok_reqd=done default=ignore]    pam_kanidm.so ignore_unknown_user
+
+Session-Type: Additional
+Session:
+  optional      pam_kanidm.so
+
+Password-Type: Additional
+Password:
+  optional      pam_kanidm.so
+EOF
+}
+
+# With its own profile in place, this host does not get changes that a new
+# package makes to the original. Only a warning: a person has to look at them.
+check_pam_original() {
+  local original=$PAM_PROFILE changes
+  [ "$ACCESS_MODE" = key ] || return 0
+  if pam_is_diverted; then original=$PAM_DIVERTED; fi
+  if [ ! -e "$original" ]; then
+    [ -z "$(installed_version libpam-kanidm)" ] \
+      || warn "cannot compare the PAM profile of the Kanidm package: $original is missing"
+    return 0
+  fi
+  if changes=$(diff -u <(pam_profile_from_package) "$original"); then return 0; fi
+  warn "the PAM profile in the Kanidm package has changed. The one this script uses
+instead, without passwords, is based on the earlier version. Changes in $original:"
+  sed '1,2d; s/^/    /' <<< "$changes" >&2
+  printf 'Check whether they matter here, and look for a newer version of this script.\n' >&2
+}
+
 # Patch releases of the minor version install as usual; the next minor waits
 # until the script runs again.
 package_pins() { # minor
@@ -459,6 +584,57 @@ EOF
   elif pam_is_diverted; then
     REMOVED+=("$PAM_PROFILE")
   fi
+}
+
+# Options of an existing kanidm-unixd configuration that the new file does not
+# have, as "section.name = value".
+unmanaged_options() {
+  awk '
+    function trim(text) { gsub(/^[ \t]+|[ \t]+$/, "", text); return text }
+    function show(text,   at, name) {
+      at = index(text, "=")
+      if (!at) return
+      name = trim(substr(text, 1, at - 1))
+      gsub(/["\047 \t]/, "", name)
+      if (section != "") name = section "." name
+      if (name ~ /^(version|default_shell|home_attr|home_alias|(kanidm\.)?pam_allowed_login_groups)$/) return
+      print name " = " trim(substr(text, at + 1))
+    }
+    {
+      line = $0; text = ""; quote = ""
+      sub(/\r$/, "", line)
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (quote != "") {
+          if (c == "\\" && quote == "\"") { text = text c; c = substr(line, ++i, 1) }
+          else if (c == quote) quote = ""
+        } else if (c == "#") break
+        else if (c == "\"" || c == "\047") quote = c
+        else if (c == "[" || c == "{") depth++
+        else if (c == "]" || c == "}") depth--
+        text = text c
+      }
+      text = trim(text)
+      if (text == "") next
+      if (more) item = item " " text
+      else if (text ~ /^\[/ && depth == 0) { gsub(/[][ \t"\047]/, "", text); section = text; next }
+      else item = text
+      more = depth > 0
+      if (!more) show(item)
+    }
+    END { if (more) show(item) }
+  ' "$UNIXD_CONFIG"
+}
+
+warn_lost_options() {
+  local lost
+  [ -e "$UNIXD_CONFIG" ] && is_changed "$UNIXD_CONFIG" || return 0
+  lost=$(unmanaged_options)
+  [ -n "$lost" ] || return 0
+  step "Options that will be lost"
+  warn "the new $UNIXD_CONFIG does not have these options, which this script does not manage:"
+  printf '%s\n' "$lost" | sed 's/^/    /' >&2
+  printf 'The backup keeps the old file. If you add them again by hand, the next run removes them again.\n' >&2
 }
 
 # --- Plan ---------------------------------------------------------------------------
@@ -825,6 +1001,9 @@ enroll() {
   check_user_numbers
   stage_files
   show_plan || replaces=1
+  check_pam_original
+  warn_lost_options
+  show_emergency_access
 
   if [ "$MODE" = dry-run ]; then
     step "Dry run: nothing was changed"
@@ -834,6 +1013,10 @@ enroll() {
     step "This host is already enrolled with these settings"
     final_test
     return 0
+  fi
+  if [ "${#EMERGENCY[@]}" -eq 0 ]; then
+    ask_yes "No local account can become root if Kanidm does not work. Do you want to continue without emergency access?" \
+      || die "stopped: nothing was changed"
   fi
   if [ "$replaces" -eq 1 ]; then
     ask_yes "Existing files will change as shown above. Continue?" || die "stopped: nothing was changed"
@@ -863,13 +1046,14 @@ enroll() {
   APPLYING=no
 
   final_test
+  check_pam_original
   step "Done"
   say "From another terminal, test a new login before closing your root sessions."
   say "To undo this run, use the same script with --rollback."
 }
 
 rollback() {
-  local changed
+  local changed auth='/etc/pam.d/common-auth'
   require_root
   [ -d "$BACKUP_ROOT" ] || die "there is no run to undo"
   BACKUP=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name '*.undone' | sort | tail -n 1)
@@ -884,6 +1068,10 @@ rollback() {
   fi
   if [ -s "$BACKUP/packages-new" ]; then
     say "Packages to remove: $(tr '\n' ' ' < "$BACKUP/packages-new")"
+  fi
+  if pam_mentions auth "$BACKUP/files$auth"; then
+    warn "Kanidm passwords were enabled before that run, and this undo enables them again:
+Kanidm users in the login groups of that time can log in with their UNIX password."
   fi
   ask_yes "Kanidm users may no longer be able to log in. Is a second root session open, and do you want to undo the run?" \
     || die "stopped: nothing was changed"

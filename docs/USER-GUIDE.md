@@ -313,11 +313,20 @@ bash host-enroll.sh --rollback   # undo the last run
 ```
 
 Keep a second root session open until you have tested a new login. The script
-shows the differences and asks before it changes an existing file; if a step
+looks for **emergency access**: a local account that can become root without
+Kanidm. That is root with a password, or a user in `/etc/passwd` who can log in
+and use sudo for every command. If there is none, it asks before going on.
+
+It shows the differences and asks before it changes an existing file; if a step
 fails, it undoes the whole run. Backups are in
 `/var/backups/kanidm-host-enroll`. `--rollback` also removes the packages that
 the run installed, but it does not bring back older versions of packages that
-were already there.
+were already there. If the undo turns Kanidm passwords on again, it says so
+before it asks.
+
+An existing `/etc/kanidm/unixd` is **replaced as a whole**. The script lists the
+options that would be lost because the page does not manage them, for example
+`map_group`, `uid_attr_map` or `hsm_type`, and then asks.
 
 It changes: the Kanidm package repository and its key, `/etc/kanidm`,
 `/etc/nsswitch.conf`, the PAM profile, `/etc/ssh/sshd_config.d/10-kanidm.conf`
@@ -335,7 +344,8 @@ and, with a sudo group, `/etc/sudoers.d/kanidm-host-enroll`.
 - With "SSH key only", the script puts its own PAM profile in place of the one
   from the package (`dpkg-divert`), so updates do not bring passwords back. If
   you remove `kanidm-unixd` and install it again, Kanidm users cannot log in
-  until you run the script again.
+  until you run the script again. Every run compares the package's profile with
+  the one that ours is based on, and warns if it has changed.
 
 ---
 
