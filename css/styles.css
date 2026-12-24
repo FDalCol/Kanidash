@@ -141,6 +141,7 @@ code { background: var(--bg-sunken); border: 1px solid var(--border); border-rad
 .input:focus { border-color: var(--accent); outline: none; box-shadow: var(--focus-ring); }
 .input[readonly] { background: var(--bg-sunken); color: var(--text-muted); }
 select.input { appearance: auto; }
+.input:disabled { opacity: 0.55; cursor: not-allowed; }
 textarea.input { resize: vertical; }
 .help { margin-top: var(--space-1); font-size: 0.86em; color: var(--text-muted); }
 .error-text { margin-top: var(--space-1); font-size: 0.88em; color: var(--danger); }

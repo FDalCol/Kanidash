@@ -269,8 +269,7 @@ check_account_unix() { # path gid
   has_value "$1" loginshell /bin/zsh || die "verify changed login shell failed on $1"
   lacks_value "$1" loginshell /bin/bash || die "the old login shell is still set on $1"
   has_value "$1" gidnumber "$2" || die "changing the shell altered the gidnumber on $1"
-  # The UI does not do this yet (docs/ROADMAP.md, 1.5.0): the generic
-  # attribute route clears the shell. Nothing else may change.
+  # "Remove the login shell" in the UI. Nothing else may change.
   api DELETE "$1/_attr/loginshell" >/dev/null || die "clear login shell failed on $1"
   lacks_attr "$1" loginshell || die "the login shell is still set on $1"
   has_value "$1" class posixaccount || die "clearing the shell removed the posixaccount class on $1"
