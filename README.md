@@ -350,7 +350,8 @@ docs/  openapi.yaml          endpoints the client uses
 deploy/               docker-compose, Caddyfile, nginx examples, scripts
 scripts/  check-syntax.js, serve.js
 test/     smoke.test.js (jsdom), integration.sh (real Kanidm),
-          host-script-variants.js and host-enroll.sh (host enrolment script)
+          host-script-variants.js, host-enroll.sh and host-systemd.sh
+          (host enrolment script)
 ```
 
 ## Documentation

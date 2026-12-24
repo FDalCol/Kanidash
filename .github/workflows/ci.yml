@@ -45,7 +45,7 @@ jobs:
       - name: It is the pinned version
         run: |
           shellcheck --version | grep -x 'version: 0.11.0'
-      - run: shellcheck js/host-enroll.sh test/host-enroll.sh host-scripts/*.sh
+      - run: shellcheck js/host-enroll.sh test/host-enroll.sh test/host-systemd.sh host-scripts/*.sh
       - run: bash host-scripts/quoting.sh
 
   docker-build:
