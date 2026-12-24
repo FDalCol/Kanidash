@@ -67,19 +67,25 @@ for script in /host/{key,password}-*.sh; do
   has 'WARNING: no local account can become root without Kanidm' "$script"
   hasnt 'PAM profile in the Kanidm package has changed' "$script"
   hasnt 'Options that will be lost' "$script"
+  hasnt 'Names and home directories that will change' "$script"
+  # The new configuration as shown, for the test with the real kanidm-unixd.
+  sed -n '/^new: \/etc\/kanidm\/unixd$/,/^[^ ]*:/p' /tmp/out | sed -n 's/^    //p' > "/tmp/unixd-$(basename "$script" .sh)"
   hasnt NOPASSWD "$script"
   case "$script" in
     *key-*) has 'new: /usr/share/pam-configs/kanidm' "$script"; hasnt 'Auth-Type' "$script" ;;
     *) hasnt '/usr/share/pam-configs/kanidm' "$script" ;;
   esac
   case "$script" in
-    *-nosshpw-*) has 'PasswordAuthentication no' "$script" ;;
-    *) hasnt 'PasswordAuthentication no' "$script" ;;
+    *-nosshpw-*) has 'PasswordAuthentication no' "$script"; format=name ;;
+    *) hasnt 'PasswordAuthentication no' "$script"; format=spn ;;
   esac
   case "$script" in
-    *-sudo.sh) has '%#20003 ALL=(ALL:ALL) ALL' "$script" ;;
-    *) hasnt '/etc/sudoers.d' "$script" ;;
+    *-sudo.sh) has '%#20003 ALL=(ALL:ALL) ALL' "$script"; skel=true ;;
+    *) hasnt '/etc/sudoers.d' "$script"; skel=false ;;
   esac
+  has "    uid_attr_map = \"$format\"" "$script"
+  has "    gid_attr_map = \"$format\"" "$script"
+  has "    use_etc_skel = $skel" "$script"
 done
 [ "$count" -eq 8 ] || fail "8 scripts expected, $count found"
 
@@ -229,7 +235,8 @@ while read -r version; do
   profiles=$((profiles + 1))
 done < <(apt-cache madison libpam-kanidm | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' | sort -u)
 [ "$profiles" -gt 0 ] || fail 'no libpam-kanidm in the repository'
-rm /etc/apt/sources.list.d/test.list
+PPA_LIST=/tmp/ppa.list
+mv /etc/apt/sources.list.d/test.list "$PPA_LIST"
 
 # A changed original is reported, before the questions and only in key mode.
 notice='WARNING: the PAM profile in the Kanidm package has changed'
@@ -279,7 +286,9 @@ cat > /etc/kanidm/unixd <<'EOF'
 version = '2'
 default_shell = "/bin/zsh" # hsm_pin_path = "/no"
 home_attr = "uuid"
-uid_attr_map = "name"
+uid_attr_map = "spn"
+gid_attr_map = "spn"
+use_etc_skel = true
 "hsm_type" = 'tpm # x' # comment
 # selinux = false
   home_prefix="/home/\"[a/"
@@ -297,7 +306,6 @@ local = "adm"
 with = "ops"
 EOF
 cat > /tmp/expected <<'EOF'
-uid_attr_map = "name"
 hsm_type = 'tpm # x'
 home_prefix = "/home/\"[a/"
 kanidm.conn_timeout = 5
@@ -309,12 +317,49 @@ EOF
 no_run 'no\n' "$KEY"
 lost | diff /tmp/expected - || fail 'lost options'
 comes_before 'Options that will be lost' 'Type "yes" to continue'
+hasnt 'Names and home directories that will change'
 printf 'pam_allowed_login_groups = ["a"]\r\nallow_local_account_override = [\r\n  "b",\r\n  "c"\r\n]\r\n' > /etc/kanidm/unixd
 bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with an old configuration'
 [ "$(lost)" = 'allow_local_account_override = [ "b", "c" ]' ] || fail "old configuration: $(lost)"
 printf 'version = "2"\n[kanidm]\npam_allowed_login_groups = ["a"]\n' > /etc/kanidm/unixd
 bash "$KEY" --dry-run < /dev/null > /tmp/out 2>&1 || fail 'dry run with managed options only'
 hasnt 'Options that will be lost'
+
+# Names and home directories that change on a host in use, compared with what
+# kanidm-unixd really used: a missing or wrong value is the default.
+renamed() { sed -n '/^== Names and home directories that will change/,/^== /p' /tmp/out | sed -n 's/^    //p'; }
+changes() { # script old-configuration expected
+  printf '%b' "$2" > /etc/kanidm/unixd
+  bash "$1" --dry-run < /dev/null > /tmp/out 2>&1 || fail "dry run on: $2"
+  [ "$(renamed)" = "$3" ] || fail "$2 with $1: got '$(renamed)'"
+}
+OTHER=/host/key-nosshpw-nosudo.sh # name, uuid, name
+changes "$KEY" 'version = "2"\n' ''
+changes "$KEY" 'uid_attr_map = "SPN"\nhome_alias = "x"\nhome_attr = ""\n' ''
+changes "$KEY" '[kanidm]\nuid_attr_map = "name"\n' ''
+changes "$OTHER" "uid_attr_map = 'name'\ngid_attr_map = \"name\" # spn\nhome_alias = \"name\"\n" ''
+changes "$KEY" 'uid_attr_map = "name"\n' 'user names (uid_attr_map): name -> spn'
+changes "$KEY" 'gid_attr_map = "name"\n' 'group names (gid_attr_map): name -> spn'
+changes "$KEY" 'home_attr = "name"\n' 'home directory name (home_attr): name -> uuid'
+has 'Existing home directories are not renamed or moved'
+hasnt 'AllowGroups'
+changes "$KEY" 'home_alias = "none"\n' 'home directory link (home_alias): none -> spn'
+has 'Old links are not removed'
+changes "$OTHER" 'version = "2"\n' 'user names (uid_attr_map): spn -> name
+group names (gid_attr_map): spn -> name
+home directory link (home_alias): spn -> name'
+has 'AllowGroups'
+no_run 'no\n' "$OTHER"
+comes_before 'Names and home directories that will change' 'Type "yes" to continue'
+# An undo can change them as well.
+mkdir -p "$saved/files/etc/kanidm"
+printf 'uid_attr_map = "name"\n' > "$saved/files/etc/kanidm/unixd"
+if bash "$KEY" --rollback <<< no > /tmp/out 2>&1; then fail 'an undo answered no went on'; fi
+comes_before 'user names (uid_attr_map): spn -> name' 'Type "yes" to continue'
+cp /etc/kanidm/unixd "$saved/files/etc/kanidm/unixd"
+if bash "$KEY" --rollback <<< no > /tmp/out 2>&1; then fail 'an undo answered no went on'; fi
+hasnt 'Names and home directories that will change'
+rm -r /var/backups/kanidm-host-enroll
 rm -r /etc/kanidm
 rmdir /run/systemd/system
 unset -f systemctl
@@ -510,4 +555,29 @@ pins 12 1.12.4-1 '' 1.13.0-1 1.14.0-1
 pins none 1.12.3-1 1.13.0-1 1.12.4-1 1.13.0-1
 
 trap - EXIT
-printf '%s dry runs completed against Kanidm %s; numbers, emergency access, PAM profile of %s real packages, undo warning, lost options, /run/sshd, version, name order, package choice and apt pins passed\n' "$count" "$KANIDM" "$profiles"
+
+# The real kanidm-unixd reads every generated configuration as intended.
+cp "$PPA_LIST" /etc/apt/sources.list.d/test.list
+apt-get update > /tmp/out 2>&1 || fail 'apt-get update with the Kanidm repository'
+minor=${KANIDM%.*}
+version=$(apt-cache madison kanidm-unixd | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' | grep "^${minor//./\\.}\\." | sort -V | tail -n 1)
+apt-get install -y "kanidm-unixd=$version" "libpam-kanidm=$version" "libnss-kanidm=$version" > /tmp/out 2>&1 \
+  || fail "installation of kanidm-unixd $version"
+effective() { has "$1" "kanidm-unixd $version with $config"; }
+printf 'uri = "https://idm.example.com"\n' > /tmp/client-config
+configs=0
+for config in /tmp/unixd-*; do
+  runuser -u nobody -- kanidm_unixd --unixd-config "$config" --client-config /tmp/client-config --configtest > /tmp/out 2>&1 \
+    || fail "kanidm-unixd $version refuses $config"
+  case "$config" in
+    *-nosshpw-nosudo) effective 'uid_attr_map: Name'; effective 'gid_attr_map: Name'; effective 'home_attr: UUID'; effective 'home_alias: Name' ;;
+    *-nosshpw-sudo) effective 'uid_attr_map: Name'; effective 'gid_attr_map: Name'; effective 'home_attr: Name'; effective 'home_alias: UUID' ;;
+    *-sshpw-nosudo) effective 'uid_attr_map: SPN'; effective 'gid_attr_map: SPN'; effective 'home_attr: UUID'; effective 'home_alias: SPN' ;;
+    *-sshpw-sudo) effective 'uid_attr_map: SPN'; effective 'gid_attr_map: SPN'; effective 'home_attr: Name'; effective 'home_alias: unset' ;;
+    *) fail "unexpected configuration $config" ;;
+  esac
+  configs=$((configs + 1))
+done
+[ "$configs" -eq 8 ] || fail "8 configurations expected, $configs found"
+
+printf '%s dry runs completed against Kanidm %s; numbers, emergency access, PAM profile of %s real packages, undo warning, lost options, changed names, configuration read by the real kanidm-unixd, /run/sshd, version, name order, package choice and apt pins passed\n' "$count" "$KANIDM" "$profiles"

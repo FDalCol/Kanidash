@@ -26,6 +26,8 @@ SUDO_GROUP_NAME=''
 DEFAULT_SHELL='/bin/bash'
 HOME_ATTR='uuid'
 HOME_ALIAS='spn'
+NAME_FORMAT='spn'
+USE_ETC_SKEL='no'
 # <<< settings
 
 PPA_URL='https://kanidm.github.io/kanidm_ppa'
@@ -91,6 +93,8 @@ check_settings() {
   case "$DISABLE_SSH_PASSWORDS" in yes|no) ;; *) die "invalid SSH password setting" ;; esac
   case "$HOME_ATTR" in uuid|name|spn) ;; *) die "invalid home_attr" ;; esac
   case "$HOME_ALIAS" in none|uuid|name|spn) ;; *) die "invalid home_alias" ;; esac
+  case "$NAME_FORMAT" in name|spn) ;; *) die "invalid name format" ;; esac
+  case "$USE_ETC_SKEL" in yes|no) ;; *) die "invalid /etc/skel setting" ;; esac
   [[ $DEFAULT_SHELL =~ ^/[A-Za-z0-9._/-]{1,254}$ ]] || die "invalid default shell"
   [ "${#LOGIN_GROUPS[@]}" -gt 0 ] || die "no login group selected"
   [ "${#LOGIN_GROUPS[@]}" -eq "${#LOGIN_GROUP_NAMES[@]}" ] || die "invalid login groups"
@@ -550,7 +554,9 @@ EOF
     printf '%s\n' "$MANAGED_NOTE" "version = '2'" ''
     printf 'default_shell = "%s"\n' "$DEFAULT_SHELL"
     printf 'home_attr = "%s"\n' "$HOME_ATTR"
-    printf 'home_alias = "%s"\n\n' "$HOME_ALIAS"
+    printf 'home_alias = "%s"\n' "$HOME_ALIAS"
+    printf 'uid_attr_map = "%s"\ngid_attr_map = "%s"\n' "$NAME_FORMAT" "$NAME_FORMAT"
+    if [ "$USE_ETC_SKEL" = yes ]; then printf 'use_etc_skel = true\n\n'; else printf 'use_etc_skel = false\n\n'; fi
     printf '[kanidm]\npam_allowed_login_groups = [\n'
     for i in "${!LOGIN_GROUPS[@]}"; do
       printf '  "%s", # %s\n' "${LOGIN_GROUPS[$i]}" "${LOGIN_GROUP_NAMES[$i]}"
@@ -587,9 +593,8 @@ EOF
   fi
 }
 
-# Options of an existing kanidm-unixd configuration that the new file does not
-# have, as "section.name = value".
-unmanaged_options() {
+# The options of a kanidm-unixd configuration, as "section.name = value".
+unixd_options() { # file
   awk '
     function trim(text) { gsub(/^[ \t]+|[ \t]+$/, "", text); return text }
     function show(text,   at, name) {
@@ -598,7 +603,6 @@ unmanaged_options() {
       name = trim(substr(text, 1, at - 1))
       gsub(/["\047 \t]/, "", name)
       if (section != "") name = section "." name
-      if (name ~ /^(version|default_shell|home_attr|home_alias|(kanidm\.)?pam_allowed_login_groups)$/) return
       print name " = " trim(substr(text, at + 1))
     }
     {
@@ -624,7 +628,66 @@ unmanaged_options() {
       if (!more) show(item)
     }
     END { if (more) show(item) }
-  ' "$UNIXD_CONFIG"
+  ' "$1"
+}
+
+# Options of the existing configuration that the new file does not have.
+unmanaged_options() {
+  local managed='version|default_shell|home_attr|home_alias|uid_attr_map|gid_attr_map|use_etc_skel'
+  unixd_options "$UNIXD_CONFIG" | grep -Ev "^($managed|(kanidm\.)?pam_allowed_login_groups) = " || true
+}
+
+# The value in effect: like kanidm-unixd, the default if it is missing or wrong.
+unixd_value() { # file name default allowed...
+  local value default=$3 allowed
+  value=$(unixd_options "$1" | sed -n "s/^$2 = //p" | tail -n 1 | tr -d "\"'")
+  shift 3
+  for allowed in "$@"; do
+    if [ "$value" = "$allowed" ]; then printf '%s' "$value"; return 0; fi
+  done
+  printf '%s' "$default"
+}
+
+# Names and home directories that change on a host already in use.
+warn_changed_names() { # old file, new file
+  local option label default old new names='' home='' link='' changes=()
+  while IFS='|' read -r option label default; do
+    case "$option" in
+      home_attr) set -- "$1" "$2" uuid name spn ;;
+      home_alias) set -- "$1" "$2" uuid name spn none ;;
+      *) set -- "$1" "$2" name spn ;;
+    esac
+    old=$(unixd_value "$1" "$option" "$default" "${@:3}")
+    new=$(unixd_value "$2" "$option" "$default" "${@:3}")
+    [ "$old" != "$new" ] || continue
+    changes+=("$label ($option): $old -> $new")
+    case "$option" in
+      home_attr) home=yes ;;
+      home_alias) link=yes ;;
+      *) names=yes ;;
+    esac
+  done <<'EOF'
+uid_attr_map|user names|spn
+gid_attr_map|group names|spn
+home_attr|home directory name|uuid
+home_alias|home directory link|spn
+EOF
+  [ "${#changes[@]}" -gt 0 ] || return 0
+  step "Names and home directories that will change"
+  warn "Kanidm users and groups that are already in use on this host will change:"
+  printf '    %s\n' "${changes[@]}" >&2
+  if [ -n "$names" ]; then
+    printf '%s\n' "- With name a user is called mario, with spn mario@domain. Rules with the old names" \
+      "  stop working: for example AllowUsers and AllowGroups for SSH, sudo rules, cron" \
+      "  jobs, members of local groups. Adapt them first, or users may be locked out." >&2
+  fi
+  if [ -n "$home" ]; then
+    printf '%s\n' "- Existing home directories are not renamed or moved. At the next login users may" \
+      "  get a new, empty one." >&2
+  fi
+  if [ -n "$link" ]; then
+    printf '%s\n' "- The path of the home directories changes for users. Old links are not removed." >&2
+  fi
 }
 
 warn_lost_options() {
@@ -1003,6 +1066,7 @@ enroll() {
   stage_files
   show_plan || replaces=1
   check_pam_original
+  if [ -e "$UNIXD_CONFIG" ]; then warn_changed_names "$UNIXD_CONFIG" "$STAGE/new$UNIXD_CONFIG"; fi
   warn_lost_options
   show_emergency_access
 
@@ -1069,6 +1133,9 @@ rollback() {
   fi
   if [ -s "$BACKUP/packages-new" ]; then
     say "Packages to remove: $(tr '\n' ' ' < "$BACKUP/packages-new")"
+  fi
+  if [ -e "$UNIXD_CONFIG" ] && [ -e "$BACKUP/files$UNIXD_CONFIG" ]; then
+    warn_changed_names "$UNIXD_CONFIG" "$BACKUP/files$UNIXD_CONFIG"
   fi
   if pam_mentions auth "$BACKUP/files$auth"; then
     warn "Kanidm passwords were enabled before that run, and this undo enables them again:

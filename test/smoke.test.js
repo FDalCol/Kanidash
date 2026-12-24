@@ -1534,7 +1534,7 @@ async function main() {
   });
 
   const HOST_GROUP = { uuid: '00000000-1111-4222-8333-444444444444', name: 'linux_users', gid: '20003' };
-  const hostVariants = HOST_SCRIPTS.variants('https://idm.example.test', HOST_GROUP);
+  const hostVariants = HOST_SCRIPTS.variants('https://idm.example.com', HOST_GROUP);
 
   await test('host script: every combination fills in its settings and nothing else', () => {
     const template = HOST_SCRIPTS.template().replace(/\r\n/g, '\n');
@@ -1550,7 +1550,7 @@ async function main() {
       const key = v.name.startsWith('key-');
       const noSsh = v.name.includes('-nosshpw-');
       const sudo = v.name.endsWith('-sudo');
-      has("KANIDM_URL='https://idm.example.test'");
+      has("KANIDM_URL='https://idm.example.com'");
       has(`ACCESS_MODE='${key ? 'key' : 'password'}'`);
       has(`DISABLE_SSH_PASSWORDS='${noSsh ? 'yes' : 'no'}'`);
       has(`SUDO_GID='${sudo ? '20003' : ''}'`);
@@ -1560,6 +1560,8 @@ async function main() {
       has(`DEFAULT_SHELL='${v.options.shell}'`);
       has(`HOME_ATTR='${v.options.homeAttr}'`);
       has(`HOME_ALIAS='${v.options.homeAlias}'`);
+      has(`NAME_FORMAT='${noSsh ? 'name' : 'spn'}'`);
+      has(`USE_ETC_SKEL='${sudo ? 'yes' : 'no'}'`);
     }
   });
 
@@ -1569,8 +1571,8 @@ async function main() {
     assert(env.HostScript.validate(good).ok, 'control: the options are valid');
     for (const value of hostile) {
       const cases = {
-        serverUrl: 'https://idm.example.test' + (value || '/'), mode: value, shell: value === '' ? '' : '/bin/' + value,
-        homeAttr: value, homeAlias: value,
+        serverUrl: 'https://idm.example.com' + (value || '/'), mode: value, shell: value === '' ? '' : '/bin/' + value,
+        homeAttr: value, homeAlias: value, nameFormat: value,
         groups: [Object.assign({}, HOST_GROUP, { name: value })],
         sudoGroup: Object.assign({}, HOST_GROUP, { gid: value })
       };
@@ -1589,8 +1591,11 @@ async function main() {
       assertEq(q.slice(1, -1).replace(/'\\''/g, "'"), value, 'the value is unchanged');
     }
     assert(!env.HostScript.validate(Object.assign({}, good, { groups: [] })).ok, 'at least one group');
+    assert(env.HostScript.validate(Object.assign({}, good, { nameFormat: 'uuid' })).errors.nameFormat, 'names are name or spn');
+    assertIncludes(env.HostScript.build(HOST_SCRIPTS.template(), Object.assign({}, good, { useEtcSkel: "yes'; id" })),
+      "\nUSE_ETC_SKEL='no'\n", 'only true turns /etc/skel on');
     assert(!env.HostScript.validate(Object.assign({}, good, { groups: [{ uuid: "x'", name: 'ok' }] })).ok, 'group id checked');
-    assert(!env.HostScript.validate(Object.assign({}, good, { serverUrl: 'http://idm.example.test' })).ok, 'https only');
+    assert(!env.HostScript.validate(Object.assign({}, good, { serverUrl: 'http://idm.example.com' })).ok, 'https only');
     assert(!env.HostScript.validate(Object.assign({}, good, { sudoGroup: { name: 'a', gid: '61500' } })).ok, 'system number refused');
     for (const bad of ['<!DOCTYPE html>', '#!/usr/bin/env bash\n', HOST_SCRIPTS.template().replace('# <<< settings', '')]) {
       let error = '';
@@ -1988,6 +1993,7 @@ async function main() {
       w.Api.listGroups = async () => groups;
       w.fetch = async (url) => ({ ok: url === 'js/host-enroll.sh', text: async () => HOST_SCRIPTS.template() });
       if (version) w.Store.serverVersion = version;
+      w.SHENASA_CONFIG.apiUrl = 'https://idm.example.com/v1';
       w.location.hash = '#/enroll';
       w.App.route();
       await sleep(20);
@@ -2007,12 +2013,17 @@ async function main() {
       const change = (el, prop, value) => { el[prop] = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
       const submit = async () => { q('[data-enroll-generate]').click(); await sleep(20); };
       assertIncludes(w.document.querySelector('nav.sidebar').innerHTML, '#/enroll', 'nav entry');
-      assertEq(q('[name=serverUrl]').value, 'https://idm.example.test', 'server from the configuration');
+      assertEq(q('[name=serverUrl]').value, 'https://idm.example.com', 'server from the configuration');
       assertEq([...view.querySelectorAll('[name=groups]')].map((b) => b.parentNode.textContent.trim()).join(), 'linux_users,ops', 'POSIX groups only');
       assertEq(q('[name=mode]:checked').value, 'key', 'SSH key only by default');
       assert(!q('[name=disableSshPasswords]').checked, 'SSH passwords stay on by default');
       assertEq(q('[name=sudoGroup]').value, '', 'no sudo by default');
       assertEq(q('[name=homeAttr]').value + q('[name=homeAlias]').value, 'uuidspn', 'Kanidm defaults');
+      assertEq(q('[name=nameFormat]').value, 'spn', 'names as in Kanidm by default');
+      assert(!q('[name=useEtcSkel]').checked, 'no /etc/skel by default');
+      const nameHelp = q('[name=nameFormat]').closest('.field').textContent;
+      assertIncludes(nameHelp, 'mario@idm.example.com', 'example for spn');
+      assertIncludes(nameHelp, 'just mario', 'example for name');
       assertIncludes(view.textContent, 'one account only', 'number warning');
 
       await submit();
@@ -2022,6 +2033,7 @@ async function main() {
       await submit();
       const first = q('[data-enroll-script]').textContent;
       assertIncludes(first, "LOGIN_GROUP_NAMES=('linux_users')\nDISABLE_SSH_PASSWORDS='no'\nSUDO_GID=''", 'defaults');
+      assertIncludes(first, "NAME_FORMAT='spn'\nUSE_ETC_SKEL='no'\n", 'defaults for names and /etc/skel');
       q('[data-enroll-copy]').click();
       q('[data-enroll-download]').click();
       assertEq(copied, first, 'copied as shown');
@@ -2035,7 +2047,10 @@ async function main() {
       change(q('[name=mode][value=password]'), 'checked', true);
       assert(warning.classList.contains('hidden'), 'no warning with passwords');
       change(q('[name=disableSshPasswords]'), 'checked', true);
+      change(q('[name=nameFormat]'), 'value', 'name');
+      change(q('[name=useEtcSkel]'), 'checked', true);
       await submit();
+      assertIncludes(q('[data-enroll-script]').textContent, "NAME_FORMAT='name'\nUSE_ETC_SKEL='yes'\n", 'names and /etc/skel chosen');
       assertIncludes(q('[data-enroll-script]').textContent, "DISABLE_SSH_PASSWORDS='yes'\nSUDO_GID='20002'\nSUDO_GROUP_NAME='ops'", 'choices');
       assert(!view.querySelector('[style], script'), 'CSP: nothing inline');
       for (const el of view.querySelectorAll('input:not([type=checkbox]):not([type=radio]), select')) {

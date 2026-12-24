@@ -15,12 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/).
   script that connects a Linux host to Kanidm. For Debian 12 and 13 and Ubuntu
   24.04, 26.04 and 26.10, with Kanidm 1.11 or later. Logins with SSH keys only
   (default) or also with the Kanidm password; optional sudo group; optional end
-  of SSH passwords for every account. The script has `--dry-run`, `--check`
-  and `--rollback`, and undoes its changes when a step fails. It warns if no
-  local account can become root without Kanidm, if existing `kanidm-unixd`
-  options would be lost, if the package's PAM profile has changed, and if an
-  undo turns Kanidm passwords on again. The web server must also serve the new
-  file `js/host-enroll.sh`.
+  of SSH passwords for every account; short or full names; optional
+  `/etc/skel`. The script has `--dry-run`, `--check` and `--rollback`, and
+  undoes its changes when a step fails. It warns if no local account can become
+  root without Kanidm, if existing `kanidm-unixd` options would be lost, if
+  names or home directories change, if the package's PAM profile has changed,
+  and if an undo turns Kanidm passwords on again. The web server must also
+  serve the new file `js/host-enroll.sh`.
 - **Development only**: CI runs ShellCheck on the script in every combination
   of the options, and dry-runs it against a real Kanidm in containers of all
   five distributions.

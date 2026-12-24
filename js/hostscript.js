@@ -18,10 +18,12 @@
   // kanidm-unixd defaults (unix_integration/common/src/constants.rs);
   // the shell is the one the Debian packages are built with
   // (libs/profiles/release_debian.toml).
-  var DEFAULTS = { mode: 'key', shell: '/bin/bash', homeAttr: 'uuid', homeAlias: 'spn' };
+  var DEFAULTS = { mode: 'key', shell: '/bin/bash', homeAttr: 'uuid', homeAlias: 'spn',
+    nameFormat: 'spn', useEtcSkel: false };
   var MODES = ['key', 'password'];
   var HOME_ATTRS = ['uuid', 'name', 'spn'];
   var HOME_ALIASES = ['spn', 'name', 'uuid', 'none'];
+  var NAME_FORMATS = ['spn', 'name'];
 
   var HTTPS_RE = /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/;
   var LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/;
@@ -50,6 +52,7 @@
     if (!SHELL_RE.test(String(o.shell))) errors.shell = 'enroll.error.shell';
     if (HOME_ATTRS.indexOf(o.homeAttr) < 0) errors.homeAttr = 'enroll.error.choice';
     if (HOME_ALIASES.indexOf(o.homeAlias) < 0) errors.homeAlias = 'enroll.error.choice';
+    if (NAME_FORMATS.indexOf(o.nameFormat) < 0) errors.nameFormat = 'enroll.error.choice';
     return { ok: Object.keys(errors).length === 0, errors: errors };
   }
 
@@ -74,7 +77,9 @@
       'SUDO_GROUP_NAME=' + quote(o.sudoGroup ? o.sudoGroup.name : ''),
       'DEFAULT_SHELL=' + quote(o.shell),
       'HOME_ATTR=' + quote(o.homeAttr),
-      'HOME_ALIAS=' + quote(o.homeAlias)
+      'HOME_ALIAS=' + quote(o.homeAlias),
+      'NAME_FORMAT=' + quote(o.nameFormat),
+      'USE_ETC_SKEL=' + quote(o.useEtcSkel === true ? 'yes' : 'no')
     ].join('\n') + '\n';
   }
 
@@ -101,6 +106,7 @@
     DEFAULTS: DEFAULTS,
     HOME_ATTRS: HOME_ATTRS,
     HOME_ALIASES: HOME_ALIASES,
+    NAME_FORMATS: NAME_FORMATS,
     FILE_NAME: FILE_NAME,
     isGroup: isGroup,
     isSudoGroup: isSudoGroup,

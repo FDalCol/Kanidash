@@ -302,7 +302,9 @@ the host. The script contains no secrets.
 | SSH key, or Kanidm password | The password also works on the console and for sudo. Each person needs a **UNIX password** in Kanidm. It is separate from the one for the web login: `kanidm person posix set-password NAME`. |
 | Group allowed to use sudo | Members can run any command as root after typing their password. With "SSH key only" they have no password on the host, so sudo does not work for them. The script never sets `NOPASSWD`. |
 | Turn off passwords over SSH | For **every** account, local ones included. Anyone without a working key is locked out. |
+| Names of users and groups | How the host shows them (`uid_attr_map` and `gid_attr_map`). With `spn`, Kanidm's default: `mario@idm.example.com`. With `name`: `mario`. Both forms work for logging in. |
 | Home directory name and link | Kanidm's defaults: a directory named after the uuid, and a link named after the spn. Snap applications on Ubuntu do not work through the link: choose `name` and `none`. |
+| Copy /etc/skel | Off by default (`use_etc_skel`). New home directories start with the default files of the host, such as `.bashrc`. Existing ones do not change. |
 
 **Running it** (as root, on the host)
 
@@ -326,7 +328,12 @@ before it asks.
 
 An existing `/etc/kanidm/unixd` is **replaced as a whole**. The script lists the
 options that would be lost because the page does not manage them, for example
-`map_group`, `uid_attr_map` or `hsm_type`, and then asks.
+`map_group`, `home_prefix` or `hsm_type`, and then asks.
+
+**On a host already in use**, a different name format or home directory setting
+gets its own warning, before an undo as well. Rules that contain the old names
+stop working: `AllowUsers` and `AllowGroups` for SSH, sudo rules, cron jobs,
+members of local groups. Existing home directories are not renamed or moved.
 
 It changes: the Kanidm package repository and its key, `/etc/kanidm`,
 `/etc/nsswitch.conf`, the PAM profile, `/etc/ssh/sshd_config.d/10-kanidm.conf`

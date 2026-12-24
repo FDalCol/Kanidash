@@ -39,7 +39,9 @@ function variants(serverUrl, group) {
             disableSshPasswords: ssh, sudoGroup: sudo ? group : null,
             shell: ssh ? '/bin/sh' : '/bin/bash',
             homeAttr: sudo ? 'name' : 'uuid',
-            homeAlias: sudo ? (ssh ? 'uuid' : 'none') : (ssh ? 'name' : 'spn')
+            homeAlias: sudo ? (ssh ? 'uuid' : 'none') : (ssh ? 'name' : 'spn'),
+            nameFormat: ssh ? 'name' : 'spn',
+            useEtcSkel: sudo
           }
         });
       }

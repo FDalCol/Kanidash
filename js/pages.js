@@ -3079,10 +3079,16 @@
       esc(t('enroll.sshPasswords')) + '</label>' +
       '<div class="help" id="enroll-ssh-help">' + esc(t('enroll.sshPasswords.help')) + '</div></div>' +
       field({ name: 'shell', label: t('enroll.shell'), value: HS.DEFAULTS.shell, required: true, help: t('enroll.shell.help') }) +
+      field({ name: 'nameFormat', label: t('enroll.nameFormat'), help: t('enroll.nameFormat.help'),
+        input: '<select class="input" name="nameFormat">' + enrollOptions(HS.NAME_FORMATS, HS.DEFAULTS.nameFormat) + '</select>' }) +
       field({ name: 'homeAttr', label: t('enroll.homeAttr'), help: t('enroll.homeAttr.help'),
         input: '<select class="input" name="homeAttr">' + enrollOptions(HS.HOME_ATTRS, HS.DEFAULTS.homeAttr) + '</select>' }) +
       field({ name: 'homeAlias', label: t('enroll.homeAlias'), help: t('enroll.homeAlias.help'),
         input: '<select class="input" name="homeAlias">' + enrollOptions(HS.HOME_ALIASES, HS.DEFAULTS.homeAlias) + '</select>' }) +
+      '<div class="field"><label class="check"><input type="checkbox" name="useEtcSkel"' +
+      (HS.DEFAULTS.useEtcSkel ? ' checked' : '') + ' aria-describedby="enroll-skel-help" /> ' +
+      esc(t('enroll.etcSkel')) + '</label>' +
+      '<div class="help" id="enroll-skel-help">' + esc(t('enroll.etcSkel.help')) + '</div></div>' +
       '<p class="notice-warn">' + esc(t('enroll.numbers')) + '</p>' +
       '<div class="btn-row"><button type="submit" class="btn btn-primary" data-enroll-generate>' + esc(t('enroll.generate')) + '</button></div>' +
       '</form>';
@@ -3164,7 +3170,9 @@
         disableSshPasswords: form.querySelector('[name=disableSshPasswords]').checked,
         shell: value('shell'),
         homeAttr: value('homeAttr'),
-        homeAlias: value('homeAlias')
+        homeAlias: value('homeAlias'),
+        nameFormat: value('nameFormat'),
+        useEtcSkel: form.querySelector('[name=useEtcSkel]').checked
       };
       var errors = global.HostScript.validate(options).errors;
       var names = Object.keys(errors);
