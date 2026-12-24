@@ -23,6 +23,8 @@ adheres to [Semantic Versioning](https://semver.org/).
   and if an undo turns Kanidm passwords on again. It checks that SSH answers
   on its port after the change and after an undo, also with `ssh.socket`. The
   web server must also serve the new file `js/host-enroll.sh`.
+  The page remembers the last choices in the browser, except the end of SSH
+  passwords, and names saved groups that no longer exist.
   Tested by hand on Debian 13, in an LXC container and in a VM, with Kanidm
   1.12.4: it works correctly. Ubuntu and Debian 12 are checked in CI only.
 - **Development only**: CI runs ShellCheck on the script in every combination

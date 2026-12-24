@@ -2064,6 +2064,84 @@ async function main() {
       dom.window.close();
     });
 
+    await test('enroll: the last choices are remembered, except the end of SSH passwords', async () => {
+      const groups = [posixGroup('linux_users', 1), posixGroup('ops', 2), posixGroup('web', 3)];
+      const { dom, w, view } = await enrollPage(['idm_unix_admins'], groups, '1.12.4');
+      const saved = () => JSON.parse(w.localStorage.getItem('shenasa.enroll'));
+      const q = (s) => view.querySelector(s) || w.document.getElementById('view').querySelector(s);
+      const change = (s, prop, value) => { const el = q(s); el[prop] = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
+      const reload = async (list, stored) => {
+        if (stored !== undefined) w.localStorage.setItem('shenasa.enroll', stored);
+        w.Api.listGroups = async () => list;
+        view.innerHTML = '';
+        w.App.route();
+        await sleep(20);
+      };
+      const form = () => {
+        const v = w.document.getElementById('view');
+        const f = (s) => v.querySelector(s);
+        return [[...v.querySelectorAll('[name=groups]:checked')].map((b) => b.parentNode.textContent.trim()).join('+'),
+          f('[name=mode]:checked').value, f('[name=sudoGroup]').selectedOptions[0].textContent, f('[name=shell]').value, f('[name=nameFormat]').value,
+          f('[name=homeAttr]').value, f('[name=homeAlias]').value, f('[name=useEtcSkel]').checked, f('[name=disableSshPasswords]').checked].join();
+      };
+      const DEFAULTS = ',key,No group,/bin/bash,spn,uuid,spn,false,false';
+      assertEq(form(), DEFAULTS, 'defaults on the first visit');
+      assertEq(w.localStorage.getItem('shenasa.enroll'), null, 'nothing stored before a choice');
+      assert(!q('[data-enroll-restored]'), 'and no note');
+
+      change('[name=groups][value="0"]', 'checked', true);
+      change('[name=groups][value="1"]', 'checked', true);
+      change('[name=sudoGroup]', 'value', '1');
+      change('[name=shell]', 'value', '/bin/zsh');
+      change('[name=nameFormat]', 'value', 'name');
+      change('[name=homeAttr]', 'value', 'name');
+      change('[name=homeAlias]', 'value', 'none');
+      change('[name=useEtcSkel]', 'checked', true);
+      change('[name=disableSshPasswords]', 'checked', true);
+      assertNotIncludes(w.localStorage.getItem('shenasa.enroll').toLowerCase(), 'password', 'the end of SSH passwords is not stored');
+      assertEq(Object.keys(saved()).sort().join(), 'groups,homeAlias,homeAttr,mode,nameFormat,server,shell,sudoGroup,useEtcSkel', 'what is stored');
+      await reload(groups);
+      assertEq(form(), 'linux_users+ops,key,ops,/bin/zsh,name,name,none,true,false', 'choices are back, SSH passwords stay on');
+      assertIncludes(q('[data-enroll-restored]').textContent, 'never remembered', 'the page says so');
+      assert(!q('[data-enroll-missing]'), 'no group is missing');
+      assert(!q('[data-enroll-sudo-warning]').classList.contains('hidden'), 'the sudo warning is there from the start');
+      q('[data-enroll-generate]').click();
+      await sleep(20);
+      assertIncludes(q('[data-enroll-script]').textContent, "LOGIN_GROUP_NAMES=('linux_users' 'ops')\nDISABLE_SSH_PASSWORDS='no'", 'script from the remembered choices');
+
+      // ops is gone; a new group has taken its name but is not the same one.
+      const other = posixGroup('ops', 9);
+      await reload([other, posixGroup('linux_users_renamed', 1), posixGroup('web', 3)]);
+      assertEq(form(), 'linux_users_renamed,key,No group,/bin/zsh,name,name,none,true,false', 'missing group ignored, renamed one found');
+      const missing = q('[data-enroll-missing]').textContent;
+      assertIncludes(missing, 'POSIX enabled: ops.', 'missing group named once');
+      change('[name=groups][value="2"]', 'checked', true);
+      await reload([other, posixGroup('linux_users', 1), posixGroup('web', 3)]);
+      assert(!q('[data-enroll-missing]'), 'no more warning after a new choice');
+
+      // Another server, or a damaged value: defaults, never an error.
+      const good = saved();
+      await reload(groups, JSON.stringify(Object.assign({}, good, { server: 'https://other.example.com' })));
+      assertEq(form(), DEFAULTS, 'choices of another server');
+      for (const bad of ['{', 'null', '[]', '"x"', '7']) {
+        await reload(groups, bad);
+        assertEq(form(), DEFAULTS, 'stored value ' + bad);
+      }
+      const evil = '<img src=x>';
+      await reload(groups, JSON.stringify({ server: good.server, mode: evil, shell: evil, homeAttr: 1, homeAlias: null, nameFormat: [], useEtcSkel: 'yes',
+        groups: [null, 5, evil, { uuid: evil, name: evil }], sudoGroup: evil, disableSshPasswords: true }));
+      assertEq(form(), DEFAULTS, 'invalid stored values');
+      assert(!q('img') && !q('[data-enroll-missing]'), 'and nothing of them on the page');
+
+      await reload(groups, JSON.stringify(good));
+      w.location.hash = '#/settings';
+      w.App.route();
+      await sleep(20);
+      w.document.querySelector('[data-settings-reset]').click();
+      assertEq(w.localStorage.getItem('shenasa.enroll'), null, 'Reset to defaults forgets them');
+      dom.window.close();
+    });
+
     await test('enroll: hidden without the role, stopped on an old server or without groups', async () => {
       let p = await enrollPage(['idm_people_admins'], [posixGroup('ops', 1)], '1.12.4');
       assertNotIncludes(p.w.document.querySelector('nav.sidebar').innerHTML, '#/enroll', 'no nav entry');
