@@ -61,8 +61,12 @@
     var mode = THEMES[(THEMES.indexOf(global.ShenaConfig.theme()) + 1) % THEMES.length];
     global.SHENASA_CONFIG.theme = mode;
     App.applyTheme(mode);
+    // The theme alone is added to what is stored: the other settings keep
+    // following js/config.js, unless the Settings page has saved them.
     try {
-      global.ShenaConfig.saveTheme(mode);
+      var stored = global.ShenaConfig.storedOverrides();
+      stored.theme = mode;
+      global.ShenaConfig.save(stored);
     } catch (e) {
       global.Ui.toast(t('theme.notSaved'), 'info');
     }

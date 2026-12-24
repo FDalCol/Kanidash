@@ -2184,6 +2184,18 @@ async function main() {
       dom.window.close();
     });
 
+    await test('js/config.js of an installation is never replaced: only its released functions are used', () => {
+      // The members of ShenaConfig in v1.4.0. An upgrade keeps the site's own
+      // config.js, so newer code cannot count on anything else in that file.
+      const released = ['DEFAULTS', 'apiUrl', 'clientId', 'get', 'idleTimeoutMin', 'isSafeHttpUrl', 'keys', 'load', 'locale', 'oauthBase',
+        'oauthBaseOf', 'parseQuery', 'redirectUri', 'reset', 'resolve', 'save', 'scope', 'storageKey', 'storedOverrides', 'theme'];
+      for (const f of JS_FILES) {
+        for (const m of readFile(path.join('js', f)).matchAll(/(?:ShenaConfig|getConfig\(\))\.(\w+)/g)) {
+          assert(released.includes(m[1]), f + ' uses ShenaConfig.' + m[1] + ', missing on upgraded installations');
+        }
+      }
+    });
+
     await test('theme button: light, dark, auto; saves the theme and nothing else', async () => {
       const dom = makeDom(['idm_admins']);
       const w = dom.window;
