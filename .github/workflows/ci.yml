@@ -26,6 +26,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - name: docs/openapi.yaml can be read
+        run: |
+          python3 -c "import yaml; print(len(yaml.safe_load(open('docs/openapi.yaml'))['paths']), 'paths')"
 
   host-script:
     name: Host enrolment script (ShellCheck, quoting)

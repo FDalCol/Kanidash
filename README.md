@@ -104,7 +104,8 @@ files, keep your own `js/config.js`, and hard-refresh the browser.
   `_credential/_status`, permission-aware; **account-recovery card** linking
   Kanidm's self-service flow honestly (no fake admin email-send).
   **POSIX account** and **SSH public keys** cards (`idm_unix_admins`):
-  enable/edit the POSIX extension (GID, login shell) and list/add/remove
+  enable/edit the POSIX extension (GID, login shell; the shell can also be
+  removed, as a separate choice) and list/add/remove
   tagged SSH keys. Duplicate tags and pasted private keys are refused
   client-side. There is no Disable button, because Kanidm has no dedicated
   command or endpoint to remove the extension. Without the role the cards are read-only and appear

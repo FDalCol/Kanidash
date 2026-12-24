@@ -510,6 +510,16 @@
     extendGroupUnix: function (name, data) {
       return Api._request('POST', '/group/' + enc(name) + '/_unix', unixBody(data, false));
     },
+    // An absent shell means "keep it". The generic attribute route clears it
+    // (person_id_delete_attr / service_account_id_delete_attr, no body);
+    // gidnumber and the posixaccount class stay. test/integration.sh checks
+    // it on every supported server.
+    clearPersonShell: function (name) {
+      return Api._request('DELETE', '/person/' + enc(name) + '/_attr/loginshell');
+    },
+    clearServiceAccountShell: function (id) {
+      return Api._request('DELETE', '/service_account/' + enc(id) + '/_attr/loginshell');
+    },
     // POST body is a BARE JSON tuple ["tag", "key"] (Json<(String, String)>).
     // The server silently ignores a tag that already exists
     // (ValueSetSshKey::insert_checked) — callers must check first.

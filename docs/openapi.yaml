@@ -216,7 +216,7 @@ paths:
         the posixaccount class; gidnumber and shell are changed only when
         present. Without gidnumber on first enable the server derives one
         from the UUID. Leaving shell out keeps it; to clear it, DELETE
-        /v1/person/{id}/_attr/loginshell (not used by the UI yet).
+        /v1/person/{id}/_attr/loginshell.
         There is no dedicated route that removes the extension.
         Requires idm_unix_admins (idm_acp_account_unix_extend).
       security: [{ bearerAuth: [] }, { cookieAuth: [] }]
@@ -230,6 +230,23 @@ paths:
         "200": { description: Updated }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/person/{id}/_attr/loginshell:
+    delete:
+      tags: [unix]
+      summary: Clear the login shell of a person
+      description: >-
+        person_id_delete_attr (server/core/src/https/v1.rs), the generic
+        attribute route, without a body. Removes the login shell only: the
+        gidnumber and the posixaccount class stay. Each host then uses its
+        own default shell. Requires idm_unix_admins
+        (idm_acp_account_unix_extend). Tested on 1.10.5, 1.11.2 and 1.12.4.
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/entryId" }]
+      responses:
+        "200": { description: Cleared }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/person/{id}/_ssh_pubkeys:
     post:
@@ -751,6 +768,20 @@ paths:
       parameters: [{ $ref: "#/components/parameters/entryId" }]
       responses:
         "200": { description: Deleted }
+
+  /v1/service_account/{id}/_attr/loginshell:
+    delete:
+      tags: [unix]
+      summary: Clear the login shell of a service account
+      description: >-
+        service_account_id_delete_attr (server/core/src/https/v1.rs). Same
+        behaviour and role as /v1/person/{id}/_attr/loginshell.
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/entryId" }]
+      responses:
+        "200": { description: Cleared }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/service_account/{id}/_api_token:
     get:

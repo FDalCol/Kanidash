@@ -1002,11 +1002,11 @@
   var UNIX_KINDS = {
     person: {
       posixClass: 'posixaccount', shell: true, reload: 'userDetail',
-      extend: 'extendPersonUnix', addKey: 'addSshPublicKey', delKey: 'deleteSshPublicKey'
+      extend: 'extendPersonUnix', clearShell: 'clearPersonShell', addKey: 'addSshPublicKey', delKey: 'deleteSshPublicKey'
     },
     svc: {
       posixClass: 'posixaccount', shell: true, reload: 'serviceAccountDetail',
-      extend: 'extendServiceAccountUnix', addKey: 'addServiceAccountSshPublicKey', delKey: 'deleteServiceAccountSshPublicKey'
+      extend: 'extendServiceAccountUnix', clearShell: 'clearServiceAccountShell', addKey: 'addServiceAccountSshPublicKey', delKey: 'deleteServiceAccountSshPublicKey'
     },
     group: { posixClass: 'posixgroup', shell: false, reload: 'groupDetail', extend: 'extendGroupUnix' }
   };
@@ -1041,17 +1041,21 @@
 
   // Shared Enable/Edit dialog. kind = 'person' | 'svc' (gid + shell) |
   // 'group' (gid). Only CHANGED fields are sent: the server
-  // purges-then-sets every field present, and it has no way to clear one,
-  // so an empty input = keep.
+  // purges-then-sets every field present. An empty input = keep: removing the
+  // login shell is a choice of its own, and a request of its own.
   function unixModal(root, kind, entry) {
     var cfg = UNIX_KINDS[kind];
     var hasShell = cfg.shell;
     var name = global.Api.attr(entry, 'name') || '';
     var st = posixState(entry, cfg.posixClass);
+    var canClear = hasShell && st.enabled && st.shell !== '';
     var body = '<form data-unix-form novalidate>' +
       (st.enabled ? '' : '<p data-unix-warn><span class="badge badge-warn">!</span> ' + esc(t('unix.enable.warn')) + '</p>') +
       global.Ui.fieldHtml({ name: 'gidnumber', label: t('unix.gid'), value: st.gid, help: st.enabled ? t('unix.gid.help.edit') : t('unix.gid.help.enable') }) +
-      (hasShell ? global.Ui.fieldHtml({ name: 'shell', label: t('unix.shell'), value: st.shell, placeholder: '/bin/bash', help: t('unix.shell.help') }) : '') +
+      (hasShell ? global.Ui.fieldHtml({ name: 'shell', label: t('unix.shell'), value: st.shell, placeholder: '/bin/bash', help: t(canClear ? 'unix.shell.help.edit' : 'unix.shell.help') }) : '') +
+      (canClear ? '<div class="field"><label class="check"><input type="checkbox" name="clearShell" aria-describedby="unix-clear-help" /> ' +
+        esc(t('unix.shell.clear', { shell: st.shell })) + '</label>' +
+        '<div class="help" id="unix-clear-help">' + esc(t('unix.shell.clear.help')) + '</div></div>' : '') +
       '</form>';
     var foot = '<button class="btn" data-cancel>' + esc(t('common.cancel')) + '</button>' +
       '<button class="btn btn-primary" data-submit>' + esc(st.enabled ? t('common.save') : t('unix.enable')) + '</button>';
@@ -1065,9 +1069,14 @@
         el.querySelector('[data-cancel]').addEventListener('click', close);
         // Enter in the single-field group form must not navigate.
         form.addEventListener('submit', function (e) { e.preventDefault(); submit.click(); });
+        var clearBox = form.querySelector('[name=clearShell]');
+        if (clearBox) clearBox.addEventListener('change', function () {
+          form.querySelector('[name=shell]').disabled = clearBox.checked;
+        });
         submit.addEventListener('click', async function () {
+          var clear = !!clearBox && clearBox.checked;
           var data = { gidnumber: form.querySelector('[name=gidnumber]').value.trim() };
-          if (hasShell) data.shell = form.querySelector('[name=shell]').value.trim();
+          if (hasShell) data.shell = clear ? '' : form.querySelector('[name=shell]').value.trim();
           var result = hasShell ? global.Validation.unixAccountForm(data) : global.Validation.unixGroupForm(data);
           if (!result.ok) {
             global.Ui.showFieldErrors(el, result.errors);
@@ -1076,18 +1085,29 @@
           var payload = {};
           if (data.gidnumber !== '' && data.gidnumber !== st.gid) payload.gidnumber = Number(data.gidnumber);
           if (hasShell && data.shell !== '' && data.shell !== st.shell) payload.shell = data.shell;
-          if (st.enabled && payload.gidnumber == null && payload.shell == null) {
+          var extend = !st.enabled || payload.gidnumber != null || payload.shell != null;
+          if (!extend && !clear) {
             close();
             global.Ui.toast(t('unix.nochange'), 'info');
             return;
           }
+          var saved = false;
           try {
-            await global.Api[cfg.extend](name, payload);
+            if (extend) {
+              await global.Api[cfg.extend](name, payload);
+              saved = true;
+            }
+            if (clear) await global.Api[cfg.clearShell](name);
             close();
             global.Ui.toast(t('common.saved'), 'success');
             Pages[cfg.reload](root, name);
           } catch (err) {
             global.Ui.handleError(err, 'unix');
+            if (saved) { // the GID is saved, the shell is still there
+              close();
+              global.Ui.toast(t('unix.shell.clear.failed'), 'error');
+              Pages[cfg.reload](root, name);
+            }
           }
         });
       }

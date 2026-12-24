@@ -25,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   web server must also serve the new file `js/host-enroll.sh`.
   Tested by hand on Debian 13, in an LXC container and in a VM, with Kanidm
   1.12.4: it works correctly. Ubuntu and Debian 12 are checked in CI only.
+- **Remove the login shell** in Edit POSIX, for users and service accounts. It
+  is a choice of its own: an empty field still keeps the current shell. The GID
+  and the POSIX extension stay. Tested on 1.10.5, 1.11.2 and 1.12.4.
 - **Development only**: CI runs ShellCheck on the script in every combination
   of the options, and dry-runs it against a real Kanidm in containers of all
   five distributions. On Debian 13 and Ubuntu 24.04 it also runs it for real,
@@ -45,8 +48,7 @@ adheres to [Semantic Versioning](https://semver.org/).
   API to remove the POSIX extension. What it lacks is a dedicated command or
   endpoint; the texts now say so, the 1.4.0 notes below included.
 - **Login shell help**: it said that Kanidm has no API to clear the shell. The
-  API exists (`DELETE /v1/person/{id}/_attr/loginshell`, tested on 1.10.5,
-  1.11.2 and 1.12.4); Kanidash does not use it yet.
+  API exists, and Kanidash now uses it (see above).
 
 ## [1.4.0] - 2026-12-22
 

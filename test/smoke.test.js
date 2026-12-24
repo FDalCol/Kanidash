@@ -1047,6 +1047,16 @@ async function main() {
     await w.Api.extendGroupUnix('ops', {});
     await w.Api.addSshPublicKey('bob', 'laptop', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample bob@laptop');
     await w.Api.deleteSshPublicKey('bob', 'work laptop#1?');
+    await w.Api.clearPersonShell('b ob');
+    await w.Api.clearServiceAccountShell('svc ci');
+    const cleared = calls.splice(-2);
+    assertEq(cleared.map((c) => c.method + ' ' + c.url).join(),
+      'DELETE https://idm.example.test/v1/person/b%20ob/_attr/loginshell,DELETE https://idm.example.test/v1/service_account/svc%20ci/_attr/loginshell',
+      'the login shell has its own request');
+    assert(!cleared[0].body && !cleared[1].body, 'no body: the whole attribute');
+    for (const kind of ['person', 'service_account']) {
+      assertIncludes(readFile('docs/openapi.yaml'), '/v1/' + kind + '/{id}/_attr/loginshell:', 'documented in openapi.yaml');
+    }
     assertEq(calls[0].url, 'https://idm.example.test/v1/person/b%20ob/_unix', 'person _unix URL encoded');
     assertEq(calls[0].method, 'POST', 'person _unix method');
     assertEq(calls[0].body, '{}', 'first enable without gid/shell sends an empty AccountUnixExtend');
@@ -2681,6 +2691,84 @@ async function main() {
       assertIncludes(w.document.querySelector('.toast-root').textContent, 'idm_unix_admins', '403 toast names the unix role');
       dom.window.close();
     });
+
+    for (const kind of ['person', 'svc']) {
+      await test('Edit POSIX (' + kind + '): the login shell goes only with the explicit choice', async () => {
+        const dom = makeDom(['idm_service_account_admins', 'idm_unix_admins']);
+        const w = dom.window;
+        const calls = [];
+        const name = kind === 'svc' ? 'svc-ci' : 'frank';
+        const posix = (shell) => Object.assign({ class: ['object', 'account', 'posixaccount'], gidnumber: ['70001'] }, shell ? { loginshell: [shell] } : {});
+        let entry = (kind === 'svc' ? svcEntry : posixPerson)(posix('/bin/zsh'));
+        let gets = 0;
+        let refuse = false;
+        w.Api.getPerson = w.Api.getServiceAccount = async () => { gets++; return entry; };
+        const other = async () => { throw new Error('endpoint of the other kind'); };
+        const extend = async (n, d) => { calls.push(['extend', n, d]); };
+        const clear = async (n) => {
+          calls.push(['clear', n]);
+          if (refuse) throw new w.Api.ApiError(403, 'Forbidden');
+        };
+        w.Api.extendPersonUnix = kind === 'svc' ? other : extend;
+        w.Api.extendServiceAccountUnix = kind === 'svc' ? extend : other;
+        w.Api.clearPersonShell = kind === 'svc' ? other : clear;
+        w.Api.clearServiceAccountShell = kind === 'svc' ? clear : other;
+        w.location.hash = kind === 'svc' ? '#/svcaccounts/svc-ci' : '#/users/frank';
+        w.App.route();
+        await sleep(40);
+        const open = () => { w.document.querySelector('[data-unix-edit]').click(); return modalEl(w); };
+        const save = async (m) => { m.querySelector('[data-submit]').click(); await sleep(30); };
+        const tick = (m) => m.querySelector('[name=clearShell]').click();
+
+        let m = open();
+        const box = m.querySelector('[name=clearShell]');
+        assert(!box.checked, 'never ticked in advance');
+        assertIncludes(box.closest('label').textContent, '/bin/zsh', 'names the shell');
+        assert(m.querySelector('#' + box.getAttribute('aria-describedby')), 'help linked to the box');
+        assertIncludes(m.textContent, 'empty field keeps the current shell', 'the help says so');
+        m.querySelector('[name=shell]').value = '';
+        await save(m);
+        assertEq(calls.length, 0, 'an empty field sends nothing');
+        m = open();
+        m.querySelector('[name=shell]').value = '';
+        m.querySelector('[name=gidnumber]').value = '70002';
+        await save(m);
+        assertEq(JSON.stringify(calls.splice(0)), JSON.stringify([['extend', name, { gidnumber: 70002 }]]), 'an empty field with a new GID keeps the shell');
+
+        m = open();
+        tick(m);
+        assert(m.querySelector('[name=shell]').disabled, 'field off while the box is ticked');
+        tick(m);
+        assert(!m.querySelector('[name=shell]').disabled, 'and on again');
+        await save(m);
+        assertEq(calls.length, 0, 'box ticked and unticked: nothing sent');
+        m = open();
+        m.querySelector('[name=shell]').value = 'not a path';
+        tick(m);
+        const before = gets;
+        await save(m);
+        assertEq(JSON.stringify(calls.splice(0)), JSON.stringify([['clear', name]]), 'only the shell is removed');
+        assert(gets > before, 'page reloaded');
+
+        // With a new GID: two requests. When the second fails, the page shows
+        // what was saved.
+        m = open();
+        m.querySelector('[name=gidnumber]').value = '70003';
+        tick(m);
+        refuse = true;
+        const reads = gets;
+        await save(m);
+        assertEq(JSON.stringify(calls.splice(0)), JSON.stringify([['extend', name, { gidnumber: 70003 }], ['clear', name]]), 'GID first, then the shell');
+        assertIncludes(w.document.querySelector('.toast-root').textContent, 'the login shell was not removed', 'partial result explained');
+        assert(gets > reads, 'reloaded after a partial result');
+
+        entry = (kind === 'svc' ? svcEntry : posixPerson)(posix(''));
+        w.App.route();
+        await sleep(40);
+        assert(!open().querySelector('[name=clearShell]'), 'no shell: nothing to remove');
+        dom.window.close();
+      });
+    }
 
     await test('user detail: SSH keys card — list, duplicate/private-key guards, add + remove reload', async () => {
       const dom = makeDom(['idm_unix_admins']);
