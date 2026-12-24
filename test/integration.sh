@@ -442,8 +442,8 @@ done
 if [[ $VERSION != 1.10.* ]]; then
   api POST "/v1/person/$PERSON/_ssh_pubkeys" "$(jq -nc --arg k "$KEY_A" '["host",$k]')" >/dev/null || die "SSH key for the host test"
   has_value "/v1/group/$GROUP" member "$PERSON@localhost" || die "$PERSON is not in the login group"
-  KANIDM_IP=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' "$NAME")
-  [ -n "$KANIDM_IP" ] || KANIDM_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+  KANIDM_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+  [ -n "$KANIDM_IP" ] || die "the Kanidm container has no address"
   systemd_test() { # image mode
     local tag=${1/:/-} box
     box="$NAME-${1/:/-}-$2"

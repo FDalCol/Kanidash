@@ -109,8 +109,12 @@ configuration > /tmp/before
 enroll || fail 'the run failed'
 has '== Done' 'the run'
 healthy 'after the run'
-connect "$PERSON" 'id' > /tmp/login 2>&1 || { cat /tmp/login; fail "$PERSON cannot log in"; }
+# shellcheck disable=SC2016 # for the shell of that session
+connect "$PERSON" 'id; echo "home $HOME $(pwd)"' > /tmp/login 2>&1 || { cat /tmp/login; fail "$PERSON cannot log in"; }
 grep -q 'uid=20001' /tmp/login || fail "$PERSON is not the Kanidm user: $(cat /tmp/login)"
+if ! grep -q '^home /home/' /tmp/login || grep -q 'Could not chdir' /tmp/login; then
+  fail "$PERSON has no home directory: $(cat /tmp/login)"
+fi
 undo || fail 'the undo failed'
 has 'Everything is as it was before the run.' 'the undo'
 healthy 'after the undo'
