@@ -368,14 +368,17 @@ unset -f systemctl
 # the units. UNITS holds the active ones; "broken" stands for no clear answer.
 # shellcheck disable=SC2329 # exported, the scripts call it
 systemctl() {
-  local unit code=3
+  local unit code=3 quiet=''
   case "$1" in show) echo "${KILL_MODE:-process}"; return 0 ;; is-failed) return 1 ;; is-active) ;; *) return 0 ;; esac
   shift
-  [ "$1" != --quiet ] || shift
+  if [ "$1" = --quiet ]; then quiet=yes; shift; fi
   [ -z "${FILL:-}" ] || : > /run/sshd/used
   if [ "${UNITS:-}" = broken ]; then echo 'Failed to connect to bus' >&2; return 1; fi
   for unit in "$@"; do
-    case " ${UNITS:-} " in *" $unit "*) echo active; code=0 ;; *) echo inactive ;; esac
+    case " ${UNITS:-} " in
+      *" $unit "*) [ -n "$quiet" ] || echo active; code=0 ;;
+      *) [ -n "$quiet" ] || echo inactive ;;
+    esac
   done
   return "$code"
 }

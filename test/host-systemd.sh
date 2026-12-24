@@ -130,7 +130,7 @@ override() { # condition under which SSH does not work
   mkdir -p "$(dirname "$OVERRIDE")"
   printf '#!/bin/sh\nif %s; then echo "stopped on purpose"; exit 1; fi\n' "$1" > /usr/local/sbin/test-ssh-start
   # shellcheck disable=SC2016 # MAINPID is for that script
-  printf '#!/bin/sh\nif %s; then kill -KILL "$MAINPID"; else kill -HUP "$MAINPID"; fi\n' "$1" > /usr/local/sbin/test-ssh-reload
+  printf '#!/bin/sh\nif %s; then echo "stopped on purpose"; kill -KILL "$MAINPID"; else kill -HUP "$MAINPID"; fi\n' "$1" > /usr/local/sbin/test-ssh-reload
   chmod +x /usr/local/sbin/test-ssh-*
   printf '[Service]\nExecStartPre=/usr/local/sbin/test-ssh-start\nExecReload=\nExecReload=/usr/local/sbin/test-ssh-reload\n' > "$OVERRIDE"
   systemctl daemon-reload
