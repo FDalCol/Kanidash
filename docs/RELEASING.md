@@ -2,8 +2,8 @@
 
 How to cut a release and publish it on GitHub.
 
-**Next tag to publish: v1.4.0**, the first Kanidash release. Tags `v1.0.0`,
-`v1.1.0` and `v1.3.0` come from Shenasa: never move or reuse them.
+**Next tag to publish: v1.5.0.** Tags `v1.0.0`, `v1.1.0` and `v1.3.0` come
+from Shenasa, and Kanidash starts at `v1.4.0`: never move or reuse a tag.
 
 Repository: <https://github.com/FDalCol/Kanidash>
 

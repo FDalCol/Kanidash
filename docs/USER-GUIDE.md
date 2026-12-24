@@ -3,7 +3,7 @@
 How every page actually works, plus the RBAC / tiering model.
 
 - Audience: identity administrators, service-desk staff, security engineers.
-- Applies to: **Kanidash v1.4.0** with **Kanidm 1.10.x, 1.11.x or
+- Applies to: **Kanidash v1.5.0** with **Kanidm 1.10.x, 1.11.x or
   1.12.x** (tested on 1.10.5, 1.11.2 and 1.12.4). Settings badges the live
   `X-KANIDM-VERSION` header.
 - Kanidm is always the authority. Where this guide names a server file,

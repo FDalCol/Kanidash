@@ -1,7 +1,7 @@
-# GO-LIVE checklist — public GitHub publish (v1.4.0)
+# GO-LIVE checklist — public GitHub publish (v1.5.0)
 
-Publishing Kanidash v1.4.0 to **github.com/FDalCol/Kanidash**.
-Release notes: the `[1.4.0]` section of `CHANGELOG.md`.
+Publishing Kanidash v1.5.0 to **github.com/FDalCol/Kanidash**.
+Release notes: the `[1.5.0]` section of `CHANGELOG.md`.
 
 ## 1. Pre-flight (local)
 
@@ -12,8 +12,8 @@ Release notes: the `[1.4.0]` section of `CHANGELOG.md`.
 - [ ] No secrets in the working tree. Real credentials may only live in
       `deploy/out/`, `deploy/tls/` (git-ignored).
 - [ ] `git check-ignore -v deploy/tls/key.pem` succeeds.
-- [ ] `package.json` version is `1.4.0`; CHANGELOG `[1.4.0]` is dated;
-      README compatibility table says v1.4.0.
+- [ ] `package.json` version is `1.5.0`; CHANGELOG `[1.5.0]` is dated;
+      README compatibility table says v1.5.0.
 - [ ] `js/config.js` defaults are `idm.example.com` placeholders.
 
 ## 2. Repository About (web UI)
@@ -33,9 +33,9 @@ Release notes: the `[1.4.0]` section of `CHANGELOG.md`.
 Follow **`docs/RELEASING.md` §1–2**.
 
 - [ ] CI is green on `main`, integration job included.
-- [ ] Annotated tag `v1.4.0`. The `v1.0.0`–`v1.3.0` tags belong to Shenasa.
+- [ ] Annotated tag `v1.5.0`. The `v1.0.0`–`v1.3.0` tags belong to Shenasa.
 - [ ] CHANGELOG `[Unreleased]` is empty, or the workflow refuses the tag.
-- [ ] `git push origin main`, then `git push origin v1.4.0`. The tag runs
+- [ ] `git push origin main`, then `git push origin v1.5.0`. The tag runs
       `release.yml`: checks, zip, image on GHCR, draft release.
 - [ ] Review the draft (notes, zip, `.sha256`) and publish it.
 - [ ] The package `ghcr.io/fdalcol/kanidash-ui` is public.

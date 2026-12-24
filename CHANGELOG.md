@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
 ### Added
 
 - **Enroll a host** page (`idm_unix_admins`): writes, in the browser, the
@@ -777,7 +779,8 @@ Initial development snapshot (pre-public; never tagged).
 - Documentation: README, deploy two-phase guide, SECURITY, CONTRIBUTING,
   OpenAPI reference, go-live checklist, MIT license.
 
-[Unreleased]: https://github.com/FDalCol/Kanidash/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/FDalCol/Kanidash/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/FDalCol/Kanidash/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/FDalCol/Kanidash/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/mirzamohamadi/shenasa/compare/v1.1.0...v1.3.0
 [1.1.0]: https://github.com/mirzamohamadi/shenasa/compare/v1.0.0...v1.1.0

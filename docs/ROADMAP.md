@@ -48,9 +48,22 @@ service-account POSIX/SSH cards, live compatibility check, Kanidm 1.12
 support, release workflow, dashboard and Domain settings fixes. Details in
 the CHANGELOG.
 
-## Next — patches after v1.4.0
+## Shipped — v1.5.0 (2026-12-24)
 
-- Field feedback from the first v1.4.0 deployments; a11y/wording polish.
+Enroll a host page with its script for Debian and Ubuntu (section 3.13 of the
+[user guide](USER-GUIDE.md)), theme button in the top bar, removal of the login
+shell from Edit POSIX. Details in the CHANGELOG.
+
+The script installs `kanidm-unixd` 1.11.3 or 1.12.3 and later only: these
+releases fix a high-severity flaw, where a Kanidm account renamed like a local
+user could have its SSH keys accepted for that local account (upstream commits
+`9abf1a1f` in v1.11.3 and `378c36c1` in v1.12.3). It never uses
+`kanidm_ssh_authorizedkeys_direct`, which has neither the fix nor the offline
+cache.
+
+## Next — patches after v1.5.0
+
+- Field feedback from the v1.5.0 deployments; a11y/wording polish.
 - Track upstream 1.10.x/1.11.x/1.12.x patch releases; re-verify the matrix on
   each and extend `SUPPORTED_KANIDM` accordingly.
 
@@ -70,27 +83,7 @@ accounts have no such second role.
 Kanidm version, and check what it leaves behind (UNIX password, cached entries
 on the hosts, files owned by the old GID).
 
-## Planned — v1.5.0
-
-### Theme button in the top bar
-
-Done on `main`, see the CHANGELOG.
-
-### Clear the login shell from Edit POSIX
-
-Done on `main`, see the CHANGELOG.
-
-### Host enrolment script
-
-Done on `main` for Debian and Ubuntu, see the CHANGELOG and section 3.13 of
-the [user guide](USER-GUIDE.md). It installs `kanidm-unixd` 1.11.3 or 1.12.3
-and later only: these releases fix a high-severity flaw, where a Kanidm account
-renamed like a local user could have its SSH keys accepted for that local
-account (upstream commits `9abf1a1f` in v1.11.3 and `378c36c1` in v1.12.3).
-It never uses `kanidm_ssh_authorizedkeys_direct`, which has neither the fix nor
-the offline cache.
-
-Still to do:
+## Next — host enrolment script
 
 - **Fedora and Arch Linux.** Both need their own way to get the packages, to
   check their version and to change PAM (`authselect` on Fedora, plain files on

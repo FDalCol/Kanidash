@@ -7,7 +7,7 @@
 > Kanidash continues from Shenasa v1.3.0; see the
 > [CHANGELOG](CHANGELOG.md) for what the fork adds.
 
-[![Release](https://img.shields.io/badge/release-v1.4.0-blue)](https://github.com/FDalCol/Kanidash/releases)
+[![Release](https://img.shields.io/badge/release-v1.5.0-blue)](https://github.com/FDalCol/Kanidash/releases)
 [![Kanidm compatibility](https://img.shields.io/badge/Kanidm-1.10.x%20%7C%201.11.x%20%7C%201.12.x-blueviolet)](#compatibility)
 [![CI](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml/badge.svg)](https://github.com/FDalCol/Kanidash/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -36,7 +36,7 @@ Kanidm server** through its REST/OIDC/WebAuthn endpoints.
 
 ## Compatibility
 
-**Kanidash v1.4.0 supports Kanidm server `1.10.x`, `1.11.x` and `1.12.x`** —
+**Kanidash v1.5.0 supports Kanidm server `1.10.x`, `1.11.x` and `1.12.x`** —
 checked against the source trees, and by an integration suite that CI runs
 on `1.10.5`, `1.11.2` and `1.12.4`. The deploy layer pins
 `kanidm/server:1.12.4` by default (see `deploy/README.md` "Upgrading
@@ -46,11 +46,11 @@ the pinned image backwards or to skip a minor release.
 
 | Kanidash | Kanidm server | Status |
 | --- | --- | --- |
-| **v1.4.0** | **1.10.x** (recommended **1.10.5**) | ✅ Supported — every endpoint, auth flow, builtin ACP and error path the UI touches is source-verified against the Kanidm **v1.10.5** tree (file/line evidence in `docs/security-audit-1.0.0.md` and the CHANGELOG) |
-| **v1.4.0** | **1.11.x** (tested **1.11.2**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
-| v1.4.0 | ≤ 1.9.x | ❌ Unsupported — earlier servers lack parts of the 1.10 REST/auth surface this UI relies on (stepped `/v1/auth` passkey flow, `/v1/reauth` write-unlock semantics) |
-| **v1.4.0** | **1.12.x** (tested **1.12.4**) | ✅ Supported — same `/v1` routes as 1.11.0. One difference is handled: `entry_managed_by` is returned as a UUID, which the UI translates back to the group name |
-| v1.4.0 | ≥ 1.13.x | ⚠️ Unverified — use *at your own risk* until a Kanidash release states support |
+| **v1.5.0** | **1.10.x** (recommended **1.10.5**) | ✅ Supported — every endpoint, auth flow, builtin ACP and error path the UI touches is source-verified against the Kanidm **v1.10.5** tree (file/line evidence in `docs/security-audit-1.0.0.md` and the CHANGELOG) |
+| **v1.5.0** | **1.11.x** (tested **1.11.2**) | ✅ Supported — the `/v1` route sets of 1.10.5 and 1.11.0 are **identical** (100/100 routes); dl15 builtin ACPs are additive-only vs dl14 (self-read attribute widening, OAuth2 introspection attributes) so the role/tier mapping is unchanged; auth scope semantics, the 600 s write window and the 7-day recycle retention are the same constants |
+| v1.5.0 | ≤ 1.9.x | ❌ Unsupported — earlier servers lack parts of the 1.10 REST/auth surface this UI relies on (stepped `/v1/auth` passkey flow, `/v1/reauth` write-unlock semantics) |
+| **v1.5.0** | **1.12.x** (tested **1.12.4**) | ✅ Supported — same `/v1` routes as 1.11.0. One difference is handled: `entry_managed_by` is returned as a UUID, which the UI translates back to the group name |
+| v1.5.0 | ≥ 1.13.x | ⚠️ Unverified — use *at your own risk* until a Kanidash release states support |
 
 Notes:
 
