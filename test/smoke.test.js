@@ -1607,6 +1607,7 @@ async function main() {
     assertNotIncludes(s, 'NOPASSWD', 'sudo always asks');
     assertIncludes(s, 'EA20E95D68A65191FE8CE79576CC814060B23E66', 'repository key pinned');
     assertIncludes(s, 'signed-by=$KEYRING', 'key valid for this repository only');
+    assert(!/rm -[a-z]*r[a-z]* ["']?\/(run|etc|usr|var)/.test(s), 'no recursive removal of system folders');
     assertNotIncludes(s, '$KANIDM_URL/status', '/status does not carry the server version');
     assert(!/--(skip|force|no-check|ignore)/.test(s.replace(/--force-conf(def|old)/g, '')), 'no option skips a check');
     assert(!/systemctl (restart|stop) ssh/.test(s), 'the SSH server is reloaded, never restarted');

@@ -160,8 +160,27 @@ check_host() {
 
 prepare_sshd_dir() { # sshd -t needs it; missing while SSH is socket-activated
   [ -d /run/sshd ] && return 0
-  mkdir -m 0755 /run/sshd
-  SSHD_DIR_CREATED=yes
+  if mkdir -m 0755 /run/sshd; then SSHD_DIR_CREATED=yes; fi
+}
+
+# A running SSH server uses /run/sshd, and ssh.socket can start one at any
+# time. Only a clear "not in use" from every check counts.
+ssh_is_idle() {
+  local states
+  [ -r /proc/self/comm ] || return 1
+  if grep -qs '^sshd' /proc/[0-9]*/comm; then return 1; fi
+  # Without systemd none of its units can be active.
+  [ -d /run/systemd/system ] || return 0
+  states=$(systemctl is-active ssh.service sshd.service ssh.socket 2>/dev/null)
+  [ "$states" = $'inactive\ninactive\ninactive' ]
+}
+
+# Runs at every exit: removes the folder only if this run created it, it is
+# empty and no SSH server needs it. Otherwise it stays; that is harmless.
+remove_sshd_dir() {
+  [ "$SSHD_DIR_CREATED" = yes ] || return 0
+  if ssh_is_idle; then rmdir /run/sshd 2>/dev/null; fi
+  return 0
 }
 
 # --- Server and versions --------------------------------------------------------
@@ -619,7 +638,7 @@ on_exit() {
     undo_changes
     [ "$status" -ne 0 ] || status=1
   fi
-  if [ "$MODE" = dry-run ] && [ "$SSHD_DIR_CREATED" = yes ]; then rmdir /run/sshd; fi
+  remove_sshd_dir
   [ -z "$STAGE" ] || rm -rf "$STAGE"
   exit "$status"
 }

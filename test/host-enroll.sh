@@ -94,6 +94,96 @@ for number in "$USED_GID" "$USED_GROUP"; do
   userdel used_number
 done
 
+# /run/sshd, which sshd -t needs: whole runs, with a systemctl that answers for
+# the units. UNITS holds the active ones; "broken" stands for no clear answer.
+# shellcheck disable=SC2329 # exported, the scripts call it
+systemctl() {
+  local unit code=3
+  [ "$1" = is-active ] || return 0
+  shift
+  [ "$1" != --quiet ] || shift
+  [ -z "${FILL:-}" ] || : > /run/sshd/used
+  if [ "${UNITS:-}" = broken ]; then echo 'Failed to connect to bus' >&2; return 1; fi
+  for unit in "$@"; do
+    case " ${UNITS:-} " in *" $unit "*) echo active; code=0 ;; *) echo inactive ;; esac
+  done
+  return "$code"
+}
+export -f systemctl
+sed 's#^KANIDM_URL=.*#KANIDM_URL="https://localhost:1"#' /host/key-sshpw-nosudo.sh > /tmp/unreachable.sh
+stop_run() { # how the run ends — sets CODE
+  CODE=0
+  case "$1" in
+    dry-run) bash /host/key-sshpw-nosudo.sh --dry-run < /dev/null > /tmp/out 2>&1 || CODE=$? ;;
+    no) bash /host/key-sshpw-nosudo.sh <<< no > /tmp/out 2>&1 || CODE=$? ;;
+    error) bash /tmp/unreachable.sh > /tmp/out 2>&1 < /dev/null || CODE=$? ;;
+    ctrl-c)
+      rm -f /tmp/keys /tmp/out && mkfifo /tmp/keys
+      set -m # else a background job ignores SIGINT
+      bash /host/key-sshpw-nosudo.sh < /tmp/keys > /tmp/out 2>&1 &
+      set +m
+      exec 9> /tmp/keys
+      for _ in {1..300}; do ! grep -qs 'Type "yes"' /tmp/out || break; sleep 0.2; done
+      has 'Type "yes"' "the run to interrupt"
+      kill -INT "$!"
+      wait "$!" || CODE=$?
+      exec 9>&-
+      ;;
+    rollback)
+      mkdir -p /var/backups/kanidm-host-enroll/test/files
+      echo no > /var/backups/kanidm-host-enroll/test/diverted
+      : > /var/backups/kanidm-host-enroll/test/version-before
+      # shellcheck disable=SC2016 # dpkg-query fields
+      dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' | awk '$1 == "ii" { print $2 }' | LC_ALL=C sort -u \
+        > /var/backups/kanidm-host-enroll/test/packages-before
+      bash /host/key-sshpw-nosudo.sh --rollback <<< yes > /tmp/out 2>&1 || CODE=$?
+      has 'Everything is as it was before the run.' "$1"
+      rm -r /var/backups/kanidm-host-enroll
+      ;;
+  esac
+}
+folder() { # end code gone|stays label — /run/sshd is missing before the run
+  rm -rf /run/sshd
+  stop_run "$1"
+  [ "$CODE" -eq "$2" ] || fail "$4, $1: exit code $CODE instead of $2"
+  if [ -d /run/sshd ]; then [ "$3" = stays ] || fail "$4, $1: /run/sshd is still there"
+  else [ "$3" = gone ] || fail "$4, $1: /run/sshd was removed"; fi
+}
+mkdir -p /run/systemd/system
+export UNITS='' FILL=''
+folder dry-run 0 gone 'created by the script'
+folder no 1 gone 'created by the script'
+folder error 1 gone 'created by the script'
+folder ctrl-c 130 gone 'created by the script'
+folder rollback 0 gone 'created by the script'
+for UNITS in ssh.service sshd.service ssh.socket 'ssh.service ssh.socket' broken; do
+  folder dry-run 0 stays "with $UNITS"
+  folder no 1 stays "with $UNITS"
+done
+UNITS=''
+FILL=yes
+folder no 1 stays 'not empty'
+[ -e /run/sshd/used ] || fail 'not empty: the file inside is gone'
+FILL=''
+for how in dry-run:0 no:1; do
+  rm -rf /run/sshd && mkdir -m 0700 /run/sshd
+  stop_run "${how%:*}"
+  [ "$CODE" -eq "${how#*:}" ] || fail "already there, $how: exit code $CODE"
+  [ "$(stat -c %a /run/sshd)" = 700 ] || fail "already there, $how: /run/sshd changed"
+done
+# An SSH server that systemd does not know about.
+(printf sshd > "/proc/$BASHPID/comm"; while :; do sleep 1; done) &
+server=$!
+sleep 0.5
+[ "$(cat "/proc/$server/comm")" = sshd ] || fail 'the process standing in for sshd'
+folder no 1 stays 'with an sshd process'
+kill "$server"
+wait "$server" 2>/dev/null || true
+folder no 1 gone 'without the sshd process'
+rmdir /run/systemd/system
+unset -f systemctl
+unset UNITS FILL
+
 # Name lookup order, with this system's awk.
 # shellcheck source=js/host-enroll.sh
 . /host/key-sshpw-nosudo.sh
@@ -195,4 +285,4 @@ pins 12 1.12.4-1 '' 1.13.0-1 1.14.0-1
 pins none 1.12.3-1 1.13.0-1 1.12.4-1 1.13.0-1
 
 trap - EXIT
-printf '%s dry runs completed against Kanidm %s; version, numbers, name order, package choice and apt pins passed\n' "$count" "$KANIDM"
+printf '%s dry runs completed against Kanidm %s; numbers, /run/sshd, version, name order, package choice and apt pins passed\n' "$count" "$KANIDM"
