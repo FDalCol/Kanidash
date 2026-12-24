@@ -102,7 +102,8 @@ Still to do:
 - **Fedora and Arch Linux.** Both need their own way to get the packages, to
   check their version and to change PAM (`authselect` on Fedora, plain files on
   Arch), including the mode without passwords. SELinux needs a check on Fedora.
-- **A full run in CI.** Containers have no systemd, so CI only does dry runs.
+- **More full runs in CI.** CI runs the script for real on Debian 13 and Ubuntu
+  24.04, with SSH keys only and without sudo. Everything else is a dry run.
 
 ## v1.1 — "Applications & service accounts" (shipped)
 
