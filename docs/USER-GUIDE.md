@@ -277,7 +277,8 @@ Requires sign-in.
   domain display name, allow account self-recovery. `PUT
   /v1/domain/_attr/{attr}` with a bare string array; booleans are
   `"true"` / `"false"`.
-- Reset clears local overrides.
+- Reset clears local overrides, and the choices remembered by **Enroll a
+  host**.
 
 ### 3.13 Enroll a host (`#/enroll`)
 
@@ -310,6 +311,11 @@ the host. The script contains no secrets.
 | Names of users and groups | How the host shows them (`uid_attr_map` and `gid_attr_map`). With `spn`, Kanidm's default: `mario@idm.example.com`. With `name`: `mario`. Both forms work for logging in. |
 | Home directory name and link | Kanidm's defaults: a directory named after the uuid, and a link named after the spn. Snap applications on Ubuntu do not work through the link: choose `name` and `none`. |
 | Copy /etc/skel | Off by default (`use_etc_skel`). New home directories start with the default files of the host, such as `.bashrc`. Existing ones do not change. |
+
+The page remembers the last choices in this browser, with the names of the
+groups. **Turn off passwords over SSH** is never remembered: tick it again each
+time. Groups that no longer exist are ignored, and the page names them.
+**Reset to defaults** in Settings also forgets these choices.
 
 **Running it** (as root, on the host)
 

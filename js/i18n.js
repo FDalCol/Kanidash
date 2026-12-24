@@ -475,6 +475,8 @@
     'enroll.groups': 'Groups allowed to log in',
     'enroll.groups.help': 'Only members of these groups can log in to the host. The list shows the POSIX enabled groups.',
     'enroll.groups.none': 'There is no POSIX enabled group. Open a group and enable its POSIX extension first.',
+    'enroll.groups.missing': 'Some groups of your last choices were ignored, because they no longer exist or are no longer POSIX enabled: {names}. Check the groups below.',
+    'enroll.restored': 'Your last choices in this browser are filled in. Turning off passwords over SSH is never remembered: choose it again if you need it.',
     'enroll.mode': 'How Kanidm users log in',
     'enroll.mode.key': 'SSH key only',
     'enroll.mode.key.help': 'The Kanidm password does not work on the host: not over SSH, not on the console, not for sudo.',

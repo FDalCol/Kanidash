@@ -3061,26 +3061,42 @@
   // Enroll a host: fills in js/host-enroll.sh (see hostscript.js). Nothing is
   // sent to the server or to the host; the only request is the group list.
   // ======================================================================
-  function enrollOptions(values, def) {
+  var ENROLL_KEY = 'shenasa.enroll';
+
+  // Browsers can block the storage: the page then starts with the defaults.
+  function readEnrollChoices() {
+    try { return JSON.parse(global.localStorage.getItem(ENROLL_KEY)); } catch (e) { return null; }
+  }
+  function saveEnrollChoices(options) {
+    try {
+      global.localStorage.setItem(ENROLL_KEY, JSON.stringify(global.HostScript.choicesToSave(options)));
+    } catch (e) { /* not remembered */ }
+  }
+  function forgetEnrollChoices() {
+    try { global.localStorage.removeItem(ENROLL_KEY); } catch (e) { /* nothing stored */ }
+  }
+
+  function enrollOptions(values, def, chosen) {
     return values.map(function (v) {
-      return '<option value="' + esc(v) + '"' + (v === def ? ' selected' : '') + '>' +
+      return '<option value="' + esc(v) + '"' + (v === chosen ? ' selected' : '') + '>' +
         esc(v === def ? t('enroll.option.default', { value: v }) : v) + '</option>';
     }).join('');
   }
 
-  function enrollFormHtml(serverUrl, groups) {
+  function enrollFormHtml(serverUrl, groups, choices) {
     var HS = global.HostScript;
     var field = global.Ui.fieldHtml;
     var groupChecks = groups.map(function (g, i) {
-      return '<label class="check"><input type="checkbox" name="groups" value="' + i + '" /> ' + esc(g.name) + '</label>';
+      return '<label class="check"><input type="checkbox" name="groups" value="' + i + '"' +
+        (choices.groups.indexOf(g) >= 0 ? ' checked' : '') + ' /> ' + esc(g.name) + '</label>';
     }).join('');
     var sudoOptions = '<option value="">' + esc(t('enroll.sudo.none')) + '</option>' +
       groups.map(function (g, i) {
-        return HS.isSudoGroup(g) ? '<option value="' + i + '">' + esc(g.name) + '</option>' : '';
+        return HS.isSudoGroup(g) ? '<option value="' + i + '"' + (g === choices.sudoGroup ? ' selected' : '') + '>' + esc(g.name) + '</option>' : '';
       }).join('');
     function mode(value) {
       return '<label class="check"><input type="radio" name="mode" value="' + value + '"' +
-        (value === HS.DEFAULTS.mode ? ' checked' : '') + ' aria-describedby="enroll-mode-' + value + '" /> ' +
+        (value === choices.mode ? ' checked' : '') + ' aria-describedby="enroll-mode-' + value + '" /> ' +
         esc(t('enroll.mode.' + value)) + '</label>' +
         '<div class="help" id="enroll-mode-' + value + '">' + esc(t('enroll.mode.' + value + '.help')) + '</div>';
     }
@@ -3098,15 +3114,15 @@
       '<div class="field"><label class="check"><input type="checkbox" name="disableSshPasswords" aria-describedby="enroll-ssh-help" /> ' +
       esc(t('enroll.sshPasswords')) + '</label>' +
       '<div class="help" id="enroll-ssh-help">' + esc(t('enroll.sshPasswords.help')) + '</div></div>' +
-      field({ name: 'shell', label: t('enroll.shell'), value: HS.DEFAULTS.shell, required: true, help: t('enroll.shell.help') }) +
+      field({ name: 'shell', label: t('enroll.shell'), value: choices.shell, required: true, help: t('enroll.shell.help') }) +
       field({ name: 'nameFormat', label: t('enroll.nameFormat'), help: t('enroll.nameFormat.help'),
-        input: '<select class="input" name="nameFormat">' + enrollOptions(HS.NAME_FORMATS, HS.DEFAULTS.nameFormat) + '</select>' }) +
+        input: '<select class="input" name="nameFormat">' + enrollOptions(HS.NAME_FORMATS, HS.DEFAULTS.nameFormat, choices.nameFormat) + '</select>' }) +
       field({ name: 'homeAttr', label: t('enroll.homeAttr'), help: t('enroll.homeAttr.help'),
-        input: '<select class="input" name="homeAttr">' + enrollOptions(HS.HOME_ATTRS, HS.DEFAULTS.homeAttr) + '</select>' }) +
+        input: '<select class="input" name="homeAttr">' + enrollOptions(HS.HOME_ATTRS, HS.DEFAULTS.homeAttr, choices.homeAttr) + '</select>' }) +
       field({ name: 'homeAlias', label: t('enroll.homeAlias'), help: t('enroll.homeAlias.help'),
-        input: '<select class="input" name="homeAlias">' + enrollOptions(HS.HOME_ALIASES, HS.DEFAULTS.homeAlias) + '</select>' }) +
+        input: '<select class="input" name="homeAlias">' + enrollOptions(HS.HOME_ALIASES, HS.DEFAULTS.homeAlias, choices.homeAlias) + '</select>' }) +
       '<div class="field"><label class="check"><input type="checkbox" name="useEtcSkel"' +
-      (HS.DEFAULTS.useEtcSkel ? ' checked' : '') + ' aria-describedby="enroll-skel-help" /> ' +
+      (choices.useEtcSkel ? ' checked' : '') + ' aria-describedby="enroll-skel-help" /> ' +
       esc(t('enroll.etcSkel')) + '</label>' +
       '<div class="help" id="enroll-skel-help">' + esc(t('enroll.etcSkel.help')) + '</div></div>' +
       '<p class="notice-warn">' + esc(t('enroll.numbers')) + '</p>' +
@@ -3158,7 +3174,13 @@
       root.innerHTML = head + '<p class="notice-warn" data-enroll-blocked>' + esc(t('enroll.groups.none')) + '</p>';
       return;
     }
-    root.innerHTML = head + card(null, enrollFormHtml(global.ShenaConfig.oauthBase(), groups)) +
+    var choices = global.HostScript.initialChoices(readEnrollChoices(), groups, global.ShenaConfig.oauthBase());
+    if (choices.restored) head += '<p class="muted" data-enroll-restored>' + esc(t('enroll.restored')) + '</p>';
+    if (choices.missing.length) {
+      head += '<p class="notice-warn" data-enroll-missing>' +
+        esc(t('enroll.groups.missing', { names: choices.missing.join(', ') })) + '</p>';
+    }
+    root.innerHTML = head + card(null, enrollFormHtml(global.ShenaConfig.oauthBase(), groups, choices)) +
       '<div data-enroll-result tabindex="-1" role="group" aria-label="' + esc(t('enroll.output')) + '"></div>';
 
     var form = root.querySelector('[data-enroll-form]');
@@ -3167,21 +3189,9 @@
     function value(name) { return form.querySelector('[name=' + name + ']').value.trim(); }
     function chosenMode() { return form.querySelector('[name=mode]:checked').value; }
 
-    // A script on screen always matches the form: any change removes it.
-    function onChange() {
-      changes++;
-      slot.innerHTML = '';
-      form.querySelector('[data-enroll-sudo-warning]').classList
-        .toggle('hidden', !(value('sudoGroup') !== '' && chosenMode() === 'key'));
-    }
-    form.addEventListener('input', onChange);
-    form.addEventListener('change', onChange);
-
-    form.addEventListener('submit', async function (ev) {
-      ev.preventDefault();
-      slot.innerHTML = '';
+    function chosenOptions() {
       var sudo = value('sudoGroup');
-      var options = {
+      return {
         serverUrl: value('serverUrl'),
         mode: chosenMode(),
         groups: Array.prototype.map.call(form.querySelectorAll('[name=groups]:checked'),
@@ -3194,6 +3204,28 @@
         nameFormat: value('nameFormat'),
         useEtcSkel: form.querySelector('[name=useEtcSkel]').checked
       };
+    }
+    function showSudoWarning() {
+      form.querySelector('[data-enroll-sudo-warning]').classList
+        .toggle('hidden', !(value('sudoGroup') !== '' && chosenMode() === 'key'));
+    }
+
+    // A script on screen always matches the form: any change removes it.
+    function onChange() {
+      changes++;
+      slot.innerHTML = '';
+      showSudoWarning();
+      saveEnrollChoices(chosenOptions());
+    }
+    showSudoWarning();
+    form.addEventListener('input', onChange);
+    form.addEventListener('change', onChange);
+
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      slot.innerHTML = '';
+      var options = chosenOptions();
+      saveEnrollChoices(options);
       var errors = global.HostScript.validate(options).errors;
       var names = Object.keys(errors);
       var messages = {};
@@ -3366,6 +3398,7 @@
 
     root.querySelector('[data-settings-reset]').addEventListener('click', function () {
       global.ShenaConfig.reset();
+      forgetEnrollChoices();
       global.Ui.toast(t('settings.saved'), 'success');
       global.location.reload();
     });

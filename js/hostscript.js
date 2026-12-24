@@ -56,6 +56,45 @@
     return { ok: Object.keys(errors).length === 0, errors: errors };
   }
 
+  // The choices to remember in the browser. Turning off SSH passwords is left
+  // out on purpose: it can lock people out, so it is asked for every time.
+  function choicesToSave(o) {
+    function ref(g) { return { uuid: g.uuid, name: g.name }; }
+    return {
+      server: o.serverUrl, mode: o.mode, groups: o.groups.map(ref), sudoGroup: o.sudoGroup ? ref(o.sudoGroup) : null,
+      shell: o.shell, homeAttr: o.homeAttr, homeAlias: o.homeAlias, nameFormat: o.nameFormat, useEtcSkel: o.useEtcSkel
+    };
+  }
+
+  // The form to show: the saved choices where they are still valid, else the
+  // defaults. saved can be anything, it comes from the browser's storage.
+  // Groups are found by uuid; missing lists the names of those not found.
+  function initialChoices(saved, groups, serverUrl) {
+    var out = { mode: DEFAULTS.mode, groups: [], sudoGroup: null, shell: DEFAULTS.shell, homeAttr: DEFAULTS.homeAttr,
+      homeAlias: DEFAULTS.homeAlias, nameFormat: DEFAULTS.nameFormat, useEtcSkel: DEFAULTS.useEtcSkel,
+      restored: false, missing: [] };
+    if (!saved || typeof saved !== 'object' || saved.server !== serverUrl) return out;
+    out.restored = true;
+    function pick(name, allowed) { if (allowed.indexOf(saved[name]) >= 0) out[name] = saved[name]; }
+    function find(ref, usable) {
+      if (!ref || typeof ref !== 'object') return null;
+      var found = groups.filter(function (g) { return g.uuid === ref.uuid && usable(g); })[0] || null;
+      if (!found && NAME_RE.test(String(ref.name)) && out.missing.indexOf(ref.name) < 0) out.missing.push(ref.name);
+      return found;
+    }
+    pick('mode', MODES);
+    pick('homeAttr', HOME_ATTRS);
+    pick('homeAlias', HOME_ALIASES);
+    pick('nameFormat', NAME_FORMATS);
+    pick('useEtcSkel', [true, false]);
+    if (typeof saved.shell === 'string' && SHELL_RE.test(saved.shell)) out.shell = saved.shell;
+    if (Array.isArray(saved.groups)) {
+      out.groups = saved.groups.map(function (g) { return find(g, isGroup); }).filter(Boolean);
+    }
+    out.sudoGroup = find(saved.sudoGroup, isSudoGroup);
+    return out;
+  }
+
   // Inside single quotes the shell takes every character literally; only the
   // quote itself has to leave them. Control characters are never valid here.
   function quote(v) {
@@ -111,6 +150,8 @@
     isGroup: isGroup,
     isSudoGroup: isSudoGroup,
     validate: validate,
+    choicesToSave: choicesToSave,
+    initialChoices: initialChoices,
     quote: quote,
     build: build,
     loadTemplate: loadTemplate
